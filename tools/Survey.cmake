@@ -64,6 +64,8 @@ add_executable(tt_rig_test "${CMAKE_CURRENT_LIST_DIR}/../tests/test_bike_rig.cpp
 target_link_libraries(tt_rig_test PRIVATE tt_rig)
 add_executable(tt_fall_test "${CMAKE_CURRENT_LIST_DIR}/../tests/test_fall.cpp")
 target_link_libraries(tt_fall_test PRIVATE tt_rig)
+add_executable(tt_workers_test "${CMAKE_CURRENT_LIST_DIR}/../tests/test_workers.cpp")
+target_link_libraries(tt_workers_test PRIVATE tt_rig)
 add_executable(tt_rider_joints_test "${CMAKE_CURRENT_LIST_DIR}/../tests/test_rider_joints.cpp")
 target_link_libraries(tt_rider_joints_test PRIVATE tt_rig)
 add_executable(tt_rider_contacts_test "${CMAKE_CURRENT_LIST_DIR}/../tests/test_rider_contacts.cpp")

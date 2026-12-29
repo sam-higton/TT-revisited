@@ -370,4 +370,4 @@ add_custom_target(tt_test_tools DEPENDS
     tt_rider_writeback_test tt_rider_walls_test tt_rider_velocity_test tt_rider_clip_test
     tt_rider_grips_test tt_rider_shift_test tt_rider_stride_test tt_rider_feet_test
     tt_rider_lean_test tt_rider_gaze_test tt_rider_knee_test tt_rider_gesture_test
-    tt_rider_opening_test tt_rider_clearance_test)
+    tt_rider_opening_test tt_rider_clearance_test tt_workers_test)

@@ -60,7 +60,9 @@ class Human {
     bool on_stage=false;
     render::Mat4 bone(int node) const;
     render::Vec3 origin{};
-    bool dirty=true;
+    // A new skeleton leaves the mesh stale. blend() skins it, on any thread.
+    // pose() then uploads it from the drawing thread.
+    enum class Mesh {Stale,Blended,Uploaded} mesh=Mesh::Stale;
     void pose();
 public:
     Human(render::GpuContext&,gt3r::Vfs&,const Outfit&,int lod,bool menu=false,gt3r::u32 color=0);
@@ -71,6 +73,9 @@ public:
     render::Vec3 position()const{return origin;}
     void cast(Items&,const Projection&);
     void draw(Items& items,bool hide_head);
+    // The processor half of posing. It touches this figure alone, so several
+    // figures can blend at once before the first cast() or draw().
+    void blend();
 };
 
 struct BikeVisual {
@@ -127,6 +132,8 @@ struct BikeVisual {
         WheelTurn::Mode wheels;
         const render::Mat4* clip;
     };
+    // Skin the figures add() shows. Separate bikes can do this together.
+    void blend();
     BikeDetail::Selection add(Items&,const motion::Machine&,int camera,bool hidden=false,int picture=0,
                               const BikeDetail::View& view={},bool ghost=false,
                               Shading shading={true,nullptr,WheelTurn::Mode::Still,nullptr});
