@@ -13,7 +13,6 @@
 #include "game/results.h"
 #include "game/license_finish.h"
 #include "game/visual.h"
-#include "game/workers.h"
 #include "render/detail_plan.h"
 #include "game/track_view.h"
 #include "game/playback.h"
@@ -289,7 +288,6 @@ class Race final:public TrackScreen {
     RaceEffects effects;
     std::array<std::unique_ptr<render::View3D>,2> views;
     render::DetailPlan detail_plan;
-    std::unique_ptr<Workers> skinners;
     std::array<Controls,2> controls;
     std::shared_ptr<gt4r::GameOptions> devices;
     bool editing_controls=false,photo_pause=true;
@@ -1351,15 +1349,6 @@ class Race final:public TrackScreen {
         else detail_plan.stop();
         std::array<size_t,tt::race::kMaxField+1> offsets{};
         static const bool trace=std::getenv("TTR_TRACE_VIDEO")!=nullptr;
-        // Skinning a rider in the PS2's arithmetic costs more than the rest of
-        // its picture. The figures are independent and blend to the same
-        // bits on any thread, so share them among the processor's cores.
-        if(riders.size()>1) {
-            if(!skinners)skinners=std::make_unique<Workers>();
-            skinners->run(riders.size(),[&](size_t i) {
-                if(!(network && network->session.result(int(i)).out))riders[i]->blend();
-            });
-        }
         for(size_t i=0;i<riders.size();++i) {
             const bool own=int(i)==target;
             auto lens=view;

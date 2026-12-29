@@ -113,8 +113,7 @@ void Human::update(const std::map<std::string,Mat4>& nodes) {
         if(it!=nodes.end())stage[i]=it->second;
     }
     origin={};
-    on_stage=true;
-    mesh=Mesh::Stale;
+    on_stage=dirty=true;
 }
 
 void Human::update(const RidingRecord& pose) {
@@ -124,7 +123,7 @@ void Human::update(const RidingRecord& pose) {
     origin={pose.values[5].host(),pose.values[6].host(),pose.values[7].host()};
     local.values[5]=local.values[6]=local.values[7]={};
     solve_rider(actual,rider_targets(local,actual));
-    mesh=Mesh::Stale;
+    dirty=true;
 }
 
 void Human::update(const posture::Skeleton& world) {
@@ -135,26 +134,20 @@ void Human::update(const posture::Skeleton& world) {
     const auto p=world[posture::kPelvis].pos;
     origin={p.x.host(),p.y.host(),p.z.host()};
     for(auto& bone:actual.bone)bone.pos=bone.pos-p;
-    mesh=Mesh::Stale;
+    dirty=true;
 }
 
-void Human::blend() {
-    if(mesh!=Mesh::Stale)return;
+void Human::pose() {
+    if(!dirty)return;
     for(auto& p:parts) if(p.skin) {
         for(size_t i=0;i<p.bones.size();++i) {
             const auto& b=p.bones[i];
             p.palette.at(b.index)=bone(p.nodes[i])*b.inverse_bind;
         }
         p.skin->apply(p.palette,p.meshes[0]);
+        if(!p.gpu->update_geometry(p.meshes))throw FormatError("Unable to upload rider");
     }
-    mesh=Mesh::Blended;
-}
-void Human::pose() {
-    if(mesh==Mesh::Uploaded)return;
-    blend();
-    for(auto& p:parts)
-        if(p.skin && !p.gpu->update_geometry(p.meshes))throw FormatError("Unable to upload rider");
-    mesh=Mesh::Uploaded;
+    dirty=false;
 }
 void Human::cast(Items& items,const Projection& projection) {
     if(projection.alpha<.005f)return;
@@ -285,11 +278,6 @@ Mat4 BikeVisual::body_of(const motion::Machine& bike) {
     const auto& s=bike.state;
     return translate(point(s,0x7f0))*rotate_y(s.get(0x590))*rotate_x(s.get(0x588))*rotate_z(-s.get(0x58c));
 }
-void BikeVisual::blend() {
-    if(rider_visible)human.blend();
-    if(passenger_visible)passenger->blend();
-}
-
 BikeDetail::Selection BikeVisual::add(Items& items,const motion::Machine& bike,int camera,bool hidden,int picture,
                                       const BikeDetail::View& view,bool ghost,Shading shading) {
     const auto& s=bike.state;
