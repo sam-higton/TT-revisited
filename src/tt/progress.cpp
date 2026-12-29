@@ -9,7 +9,7 @@ using std::string;
 
 u32 Result::unit(const Event& event) const {
     const u32 type=event.test()?(medal?1:0):event.challenge()?(place==1?3:0):place?2:0;
-    const u32 best=!type?15:event.test()?12-medal:place-1;
+    const u32 best=!type?15:event.test()?12-medal:u32(result_code(place));
     return type | best<<4 | u32(present)<<8 | u32(spot)<<12;
 }
 
@@ -111,7 +111,7 @@ int Progress::cleared(const Events& events) const {
 
 void Progress::enter(const Events& book,const string& series,const List& riders,std::vector<int> paints) {
     const auto& s=book.cup(series);
-    if(s.championship.empty() || riders.empty() || riders.size()!=size_t(book.event(s.championship).data.grid))
+    if(s.championship.empty() || riders.empty() || !book.event(s.championship).seats(riders.size()))
         throw FormatError("Invalid championship grid");
     if(!cup.series.empty())throw FormatError("Finish or retire from the current series first");
     if(!garage.contains(riders[0]))throw FormatError("Choose an owned bike");
@@ -129,7 +129,7 @@ void Progress::enter(const Events& book,const string& series,const List& riders,
     selected=riders.front();
     selected_paint=paints.front();
     last_place=0;
-    cup={series,riders,std::vector<int>(riders.size()),0,std::move(paints)};
+    cup={series,riders,std::vector<int>(riders.size()),0,std::move(paints),no_plates()};
     cup.plates[0]=riding().plate;
 }
 void Progress::note(const string& key,int place,u32 time,u32 lap,int medal) {
@@ -202,7 +202,7 @@ void Progress::prizes(const Events& book,const string& key,int paint,Award& win,
 
 Award Progress::finish(const Events& book,const Finish& f,bool championship,Delivery delivery) {
     const auto& event=book.event(f.key);
-    if(f.places.empty() || f.places.size()!=size_t(event.data.grid) || !book.bikes.contains(f.bike))
+    if(f.places.empty() || !event.seats(f.places.size()) || !book.bikes.contains(f.bike))
         throw FormatError("Invalid race result");
     if(championship && (cup.series.empty() || cup.riders.size()!=f.places.size() ||
        cup.riders.front()!=f.bike || book.cup(cup.series).rounds.at(cup.round)!=f.key))
@@ -258,8 +258,8 @@ Award Progress::finish(const Events& book,const Finish& f,bool championship,Deli
     } else if(place && (championship || record.present==15 || !last_place || place<last_place)) {
         // 10F104 tests the best place in the current visit. A slower
         // second attempt must not throw away a pending first-place reward.
-        record.present=place-1;
-        if(!championship)last_place=place;
+        record.present=result_code(place);
+        if(!championship)last_place=std::min(place,kCodedPlaces);
         prizes(book,f.key,f.paint,a,delivery);
     }
     if(championship) {
@@ -272,10 +272,10 @@ Award Progress::finish(const Events& book,const Finish& f,bool championship,Deli
         const auto& s=book.cup(cup.series);
         if(++cup.round==s.rounds.size()) {
             a.overall=cup.overall();
-            last_place=cup.plate_place();
+            last_place=std::min(cup.plate_place(),kCodedPlaces);
             if(last_place) {
                 note(s.championship,a.overall,0,0,0);
-                records.at(s.championship).present=a.overall-1;
+                records.at(s.championship).present=result_code(a.overall);
                 prizes(book,s.championship,f.paint,a,delivery);
             }
             cup={};
@@ -289,8 +289,9 @@ Award Progress::finish(const Events& book,const Finish& f,bool championship,Deli
         const int tag=final && a.overall==1?0:championship && !final && f.failed?15:14;
         const auto lap=f.best && (!f.failed || final)?f.best:gt4r::menu::kNoTime;
         ++days;
-        ++rank_counts.at(f.failed?0:f.places.front());
-        last_day={3,gt3r::u8(f.failed?15:f.places.front()-1),gt3r::u8(tag),0,lap,
+        // 401870 has a tally for six places. A larger field counts no further.
+        if(const auto k=size_t(f.failed?0:f.places.front());k<rank_counts.size())++rank_counts[k];
+        last_day={3,gt3r::u8(f.failed?15:result_code(f.places.front())),gt3r::u8(tag),0,lap,
                   (gt3r::u64(0x23)<<32)|event.data.id};
         // 1128B0 also writes the round on retirement (-1, low nibble).
         if(final && f.failed)record.present=15;

@@ -149,7 +149,7 @@ void RiderEdit::license_time(const string& key,u32 ms) {
 
 void RiderEdit::race(const string& key,int place) {
     const auto& e=events().event(key);
-    if(e.test() || place<0 || place>(e.challenge()?1:4))throw FormatError("Invalid finishing position");
+    if(e.test() || place<0 || place>(e.challenge()?1:kFieldSeats))throw FormatError("Invalid finishing position");
     if(rider.challenge==key && place!=1)throw FormatError("Collect the pending prize before clearing this win");
     result(key,place,place?rider.result(key).medal:0);
 }
@@ -222,7 +222,7 @@ void RiderEdit::offer(const string& key,int paint) {
             rider.last_place=0;
         }
         auto& r=rider.records.at(key);
-        r.present=r.place-1;
+        r.present=result_code(r.place);
     }
     for(int id:it->rows) {
         rider.displayed.erase(id);

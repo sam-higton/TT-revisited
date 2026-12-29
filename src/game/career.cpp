@@ -66,8 +66,14 @@ Ride RaceProjects::career_ride(const menu::RaceRequest& q) {
                 player.plate=user.garage.at(bike).at(player.paint).plate;
             }
             auto& random=tt::race::grid_random();
-            const auto grid=r.demo?tt::race::preview_grid(*host.db(),event,random)
-                                  :tt::race::draw_grid(*host.db(),event,player,event.data.grid-1,random);
+            // A race fills kFieldSeats from every motorcycle its entry rules
+            // admit. License tests and challenges keep the disc's own rows.
+            const auto stocked=[this](const tour::Vehicle& v){return db->stocked(v.label);};
+            const auto grid=event.race()?
+                (r.demo?tt::race::preview_field(*host.db(),book,event,random,stocked)
+                       :tt::race::draw_field(*host.db(),book,event,player,event.field()-1,random,stocked)):
+                (r.demo?tt::race::preview_grid(*host.db(),event,random)
+                       :tt::race::draw_grid(*host.db(),event,player,event.data.grid-1,random));
             if(r.demo) {
                 // race_view uses RaceArcadeDemoInformation. There is
                 // no reserved entry or equipment from the garage.

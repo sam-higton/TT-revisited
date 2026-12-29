@@ -94,6 +94,7 @@ inline void battle_options(RidePlan& ride,const gt4r::menu::GameState& game,bool
     ride.manual2=manual2;
     ride.mode=Mode::Battle;
     ride.standing=true;
-    ride.plates={1,2,-1,-1}; // 10A668 and 10A67C
+    ride.plates=no_plates();
+    ride.plates[0]=1,ride.plates[1]=2; // 10A668 and 10A67C
 }
 } // namespace tt::game

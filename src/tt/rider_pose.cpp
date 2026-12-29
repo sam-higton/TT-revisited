@@ -1,4 +1,5 @@
 #include "tt/rider_pose.h"
+#include "tt/field_size.h"
 #include "tt/rider_spring.h"
 #include "tt/rider_opening.h"
 #include "base/ee_math.h"
@@ -279,7 +280,7 @@ void RiderPose::update(const motion::Machine& bike,const BikeRig& rig,const moti
     g.line_azimuth=gaze.line_azimuth;
     g.speed=signed_speed;
     g.local_z=posture::rotate(gaze.to_bike,velocity).z;
-    std::array<fall::GazeBike,8> bikes{};
+    std::array<fall::GazeBike,kFieldSeats> bikes{}; // the disc's table has eight
     if(field && (!g.solo || gesture==6)) {
         unsigned n=0;
         F best{};

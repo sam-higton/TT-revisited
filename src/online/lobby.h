@@ -13,7 +13,7 @@ using gt3r::u16;
 using gt3r::u32;
 using gt3r::Bytes;
 
-constexpr int kRiders = tt::race::kMaxField;
+constexpr int kRiders = tt::race::kOnlineField;
 constexpr u16 kPort = 47654;
 // A manual invite link and a Discord Join must point to a lobby with a seat.
 inline bool can_invite(const net::Session& s) {

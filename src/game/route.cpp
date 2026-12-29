@@ -51,14 +51,20 @@ Ride RaceProjects::make_grid(const menu::RaceRequest& q) {
         // scripted override can still supply explicit entries and colors.
         const auto* race=q.race.starts_with("tt_a_") && db->events.contains(q.race)
             ?&db->events.event(q.race):db->events.arcade(bike.label);
+        // The disc enters one rival for a road bike and three for a racer.
+        // Revisited fills the field, drawn from every motorcycle the
+        // arcade row admits. A scripted count still decides its own size.
         const int count=q.overwrite_enemy_num>0?q.overwrite_enemy_num:
-            race?race->data.grid-1:bike.racing?3:1;
-        out.opponents=std::clamp(count,1,3);
-        out.mode=out.opponents==1?Mode::Duel:Mode::Single;
-        const auto grid=race && !race->grid.empty()?
-            tt::race::draw_grid(*host.db(),*race,{bike.label,out.paint},out.opponents,tt::race::grid_random()):
+            race?race->field()-1:kEventOpponents;
+        out.opponents=std::clamp(count,1,kEventOpponents);
+        const auto stocked=[this](const tour::Vehicle& v){return db->stocked(v.label);};
+        const auto grid=race && race->race()?
+            tt::race::draw_field(*host.db(),db->events,*race,{bike.label,out.paint},out.opponents,
+                                 tt::race::grid_random(),stocked):
             std::vector<tt::race::GridBike>{};
         const auto fallback=grid.empty()?db->opponents(db->bike(q.car),out.opponents):std::vector<size_t>{};
+        if(grid.empty())out.opponents=std::min(out.opponents,std::max(1,int(fallback.size())));
+        out.mode=out.opponents==1?Mode::Duel:Mode::Single;
         for(int i=0;i<out.opponents;++i) {
             const auto slot=size_t(i+1);
             // 10CB30 -> 10C100 replaces scripted entries after the ordinary

@@ -78,6 +78,7 @@ struct Field {
     void ghost_draws();
     u32 seed=1,steps=0;
     Pairs pairs{};
+    WidePairs wide; // replaces the six-column tables in a wider Revisited field
     std::vector<Machine> bikes;
     std::vector<gt4r::sim::collide::Body> bodies;
     std::vector<gt4r::sim::collide::Hit> hits;

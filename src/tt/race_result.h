@@ -80,7 +80,7 @@ struct TestBoard {
 // updated order, then follow the riders still on the course. Only
 // finished rows are latched. A rider can leave while a row is live.
 inline void update_results(gt4r::race::ResultBoard& board,const Session& session) {
-    std::array<size_t,4> order{};
+    std::array<size_t,kMaxField> order{};
     for(size_t row=0;row<session.entries.size();++row) {
         const auto i=order.at(row)=session.rank.order[row];
         const auto& e=session.entries[i];
@@ -99,6 +99,9 @@ inline std::vector<size_t> point_order(std::span<const int> points_by_place) {
     });
     return order;
 }
+
+// result.strb names six rows, R1 to R6.
+constexpr int kResultRows=6;
 
 // 37F6E0 indexes the last character of the movie's named row.
 inline int point_row(std::string_view name) {

@@ -503,11 +503,14 @@ void Field::reset(size_t i,const ContactPose* pose) {
     for(u32 at:{0x50u,0x54u,0x58u})hull.number(at,0);
 }
 void Field::rebuild() {
-    if(bikes.empty() || bikes.size()>collide::kMaxBodies) throw gt3r::FormatError("Invalid starting grid");
+    if(bikes.empty() || bikes.size()>size_t(kFieldSeats)) throw gt3r::FormatError("Invalid starting grid");
     bodies.resize(bikes.size());
     for(size_t i=0;i<bikes.size();++i) reset(i);
+    // 425D60 fills six columns. The collision step derives the pair
+    // radius of any later body from the two radii.
     collide::pair_tables(bodies);
     pairs={};
+    wide.resize(bikes.size()>size_t(Pairs::kCars)?bikes.size():0);
 }
 
 // 2F4CF0 receives both rigid-body contacts and scene contacts. A
@@ -528,7 +531,7 @@ void Field::report_contact(size_t index,int kind,int part,F strength) {
 }
 
 void Field::integrate() {
-    std::array<F,collide::kMaxBodies> rumble{};
+    std::array<F,kFieldSeats> rumble{};
     std::vector<collide::CarIn> cars(bikes.size());
     for(size_t i=0;i<bikes.size();++i) {
         auto& body=bodies.at(i);
@@ -557,23 +560,29 @@ void Field::integrate() {
         b.accept(pose,ground);
     }
 }
+// 3A17F8 writes the driver record and next step's draft for each slot.
+static void publish(Machine& b,const gt4r::sim::rules::NearExtra& x,F draft) {
+    auto& d=b.driver;
+    d.put(0x44,x.contact);
+    for(int j=0;j<8;++j) d.byte(0x48+j,x.zone[j]);
+    d.byte(0x51,x.follow);
+    d.byte(0x53,x.threat);
+    d.put(0x58,x.gap_left);d.put(0x5c,x.gap_right);
+    d.put(0x60,x.threat_gap);d.put(0x64,x.threat_rate);d.byte(0x6a,x.chain);
+    b.state.put(0x5bc,draft);
+}
 void Field::near() {
-    std::array<Input,Pairs::kCars> data{};
+    std::array<Input,kFieldSeats> data{};
     for(size_t i=0;i<bikes.size();++i) data.at(i)=bikes[i].input();
-    const auto z=traffic(std::span(data).first(bikes.size()),pairs,F(length),1);
-    pairs=z.pairs;
-    for(size_t i=0;i<bikes.size();++i) {
-        auto& b=bikes[i];
-        const auto& x=z.driver[i];
-        auto& d=b.driver;
-        d.put(0x44,x.contact);
-        for(int j=0;j<8;++j) d.byte(0x48+j,x.zone[j]);
-        d.byte(0x51,x.follow);
-        d.byte(0x53,x.threat);
-        d.put(0x58,x.gap_left);d.put(0x5c,x.gap_right);
-        d.put(0x60,x.threat_gap);d.put(0x64,x.threat_rate);d.byte(0x6a,x.chain);
-        b.state.put(0x5bc,z.draft[i]);
+    const auto field=std::span(data).first(bikes.size());
+    if(wide.count) {
+        const auto z=traffic(field,wide,F(length),1);
+        for(size_t i=0;i<bikes.size();++i)publish(bikes[i],z.driver[i],z.draft[i]);
+        return;
     }
+    const auto z=traffic(field,pairs,F(length),1);
+    pairs=z.pairs;
+    for(size_t i=0;i<bikes.size();++i)publish(bikes[i],z.driver[i],z.draft[i]);
 }
 
 void Field::tick(std::span<const PadFrame> frames) {
@@ -581,7 +590,7 @@ void Field::tick(std::span<const PadFrame> frames) {
     // 2F24E4 finishes 2EC158 for the whole grid before the later
     // force passes change F+55C. A following driver reads that earlier
     // speed at 432AC0 even when the leader has a lower slot number.
-    std::array<F,Pairs::kCars> speed{};
+    std::array<F,kFieldSeats> speed{};
     for(size_t i=0;i<bikes.size();++i)speed.at(i)=bikes[i].state(0x55c);
     for(size_t i=0;i<bikes.size();++i) {
         auto& b=bikes[i];

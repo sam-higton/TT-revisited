@@ -116,6 +116,10 @@ size_t Catalog::bike(const std::string& name) const {
     throw FormatError("Unknown bike " + name);
 }
 
+bool Catalog::stocked(const std::string& label) const {
+    return std::any_of(bikes.begin(), bikes.end(), [&](const Bike& b) { return b.label == label; });
+}
+
 size_t Catalog::track(const std::string& name) const {
     for (size_t i = 0; i < tracks.size(); ++i)
         if (tracks[i].label == name) return i;

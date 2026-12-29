@@ -40,6 +40,8 @@ struct Catalog {
     std::vector<size_t> circuits;
     std::map<std::string,std::string> enemy_bikes;
     size_t bike(const std::string& name) const;
+    // A GENERIC_CAR label whose model files are present.
+    bool stocked(const std::string& label) const;
     size_t track(const std::string& name) const;
     std::vector<size_t> opponents(size_t player, int count) const;
 };

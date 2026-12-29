@@ -2,6 +2,7 @@
 
 #include "tt/tuning.h"
 #include "tt/race_timing.h"
+#include "tt/field_size.h"
 #include "gt4r/base/program_random.h"
 #include "gt4r/race/replay_file.h"
 #include <string_view>
@@ -58,11 +59,11 @@ struct RidePlan {
     void start_signs(gt4r::ProgramRandom&,gt3r::u32 timer,const RidePlan* recording,bool guide);
     std::string event;
     tour::Gear gear;
-    std::array<std::optional<tour::Gear>,3> rider_gear{};
+    std::array<std::optional<tour::Gear>,kEventOpponents> rider_gear{};
     tour::Tune tune;
     tour::ArcadeTune arcade;
-    std::array<int,3> paints{};
-    std::array<int,4> plates{-1,-1,-1,-1}; // by entry, independent of grid order
+    std::array<int,kEventOpponents> paints{};
+    Plates plates=no_plates(); // by entry, independent of grid order
     std::string mode_name()const;
     int submode()const;
     tt::race::Rules rules(const tour::Events&)const;

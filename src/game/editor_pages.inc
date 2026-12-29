@@ -302,11 +302,14 @@ void build_events() {
                     });
                 });
                 int n=0;
+                // Revisited's wider field finishes below the disc's fourth place.
+                std::vector<std::string> finishes{"No result"};
+                for(int place=0;place<tt::kFieldSeats;++place)finishes.push_back(ordinal(place));
                 for(const auto& key:keys) {
                     const auto& e=events().event(key);
                     const auto r=state().result(key);
                     auto label=key==cup.championship?"Championship":"Round "+std::to_string(++n)+"   "+e.name;
-                    choice(label,{"No result","1st","2nd","3rd","4th"},r.place,
+                    choice(label,finishes,r.place,
                         [this,key](int v){document_->race(key,v);},e.name);
                 }
             });

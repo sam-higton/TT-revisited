@@ -22,6 +22,9 @@
 #include <cmath>
 #include <iostream>
 #include <numbers>
+#include <span>
+#include <stdexcept>
+#include <vector>
 
 namespace {
 void near(double value, double expected, const char* what) {
@@ -216,6 +219,139 @@ void test_timing() {
     near(s.time[1],700,"Keep previous timestamp");
     near(s.slot[0],1,"Earlier arrival replaces first ID");
     near(s.slot[1],Split::unused,"Unwritten second ID stays unused");
+}
+
+// A field above six entries takes the wide pair pass and split table.
+// Neither has an original to match, so compare them with the six-seat
+// pass on the same bikes.
+void test_wide_field() {
+    using namespace gt3r;
+    using namespace tt::motion;
+    using Near=gt4r::sim::rules::NearExtra;
+    constexpr size_t total=tt::kFieldSeats;
+    std::vector<Bytes> state(total,Bytes(0x90c)),params(total,Bytes(0x1168)),driver(total,Bytes(0xf0));
+    Bytes tune(0x6600);
+    std::vector<Input> bikes;
+    for(size_t i=0;i<total;++i) {
+        params[i][0x30]=1;
+        write_le(params[i],0,1.f);
+        write_le(params[i],4,1.f);
+        write_le(params[i],8,.7f);
+        write_le(params[i],12,1.2f);
+        state[i][0x460]=u8(i);
+        write_le(state[i],20,1.f); // forward +Z
+        write_le(state[i],24,1.f); // lateral +X
+        bikes.push_back({{state[i]},{params[i]},{driver[i]},{tune},{}});
+    }
+    // Bike i trails bike i-1 by `gap`. A distant bike meets nobody.
+    const auto place=[&](size_t i,float gap,float spread,bool distant) {
+        const float along=distant?10000.f*float(i):-gap*float(i);
+        write_le(state[i],0,distant?0.f:spread*float(int(i%3)-1));
+        write_le(state[i],8,along);
+        write_le(state[i],0x4c4,2000.f+along);
+        write_le(state[i],0x55c,50.f);
+        write_le(state[i],0x66c,50.f+.75f*float(i));
+    };
+    const auto same=[](const Near& a,const Near& b) {
+        return a.contact.bits==b.contact.bits && a.zone==b.zone && a.follow==b.follow && a.threat==b.threat &&
+            a.gap_left.bits==b.gap_left.bits && a.gap_right.bits==b.gap_right.bits &&
+            a.threat_gap.bits==b.threat_gap.bits && a.threat_rate.bits==b.threat_rate.bits && a.chain==b.chain;
+    };
+    const F lap(4000.f);
+    const std::span<const Input> all(bikes);
+    int followed=0,drafted=0,coded=0;
+    for(size_t n=2;n<=size_t(Pairs::kCars);++n)
+        for(const u8 rule:{u8(0),u8(6)})
+            for(const float gap:{3.f,8.f,20.f,45.f,120.f}) {
+                for(size_t i=0;i<n;++i)driver[i][0x51]=0xff;
+                Pairs narrow{};
+                WidePairs wide;
+                wide.resize(n);
+                for(int step=0;step<4;++step) {
+                    for(size_t i=0;i<n;++i)place(i,gap*(1.f-.2f*float(step)),.3f,false);
+                    const auto a=traffic(all.first(n),narrow,lap,rule);
+                    const auto b=traffic(all.first(n),wide,lap,rule);
+                    narrow=a.pairs;
+                    for(size_t i=0;i<n;++i) {
+                        if(!same(a.driver[i],b.driver[i]) || a.draft[i].bits!=b.draft[i].bits)
+                            throw std::runtime_error("Wide traffic differs from the six-seat pass");
+                        for(size_t j=0;j<n;++j) {
+                            if(a.pairs.slip[i][j].bits!=wide.slip[i*n+j].bits || a.pairs.code[i][j]!=wide.code[i*n+j])
+                                throw std::runtime_error("Wide pair table differs from the six-seat pass");
+                            coded+=a.pairs.code[i][j]!=0;
+                        }
+                        followed+=a.driver[i].follow!=0xff;
+                        drafted+=a.draft[i].bits!=0;
+                        driver[i][0x51]=a.driver[i].follow;
+                    }
+                }
+            }
+    // The comparison means little unless the bikes interacted.
+    if(!followed || !drafted || !coded)throw std::runtime_error("Traffic fixture never interacted");
+
+    // Seven distant bikes leave the first six as they were alone.
+    for(size_t i=0;i<total;++i)driver[i][0x51]=0xff;
+    Pairs narrow{};
+    WidePairs wide;
+    wide.resize(total);
+    for(int step=0;step<4;++step) {
+        for(size_t i=0;i<total;++i)place(i,6.f-float(step),.3f,i>=size_t(Pairs::kCars));
+        const auto a=traffic(all.first(Pairs::kCars),narrow,lap,0);
+        const auto b=traffic(all,wide,lap,0);
+        narrow=a.pairs;
+        if(b.driver.size()!=total || b.draft.size()!=total)throw std::runtime_error("Wide traffic size");
+        for(size_t i=0;i<total;++i) {
+            if(i>=size_t(Pairs::kCars)) {
+                if(b.draft[i].bits || b.driver[i].follow!=0xff || b.driver[i].chain)
+                    throw std::runtime_error("Distant bike found company");
+                continue;
+            }
+            if(!same(a.driver[i],b.driver[i]) || a.draft[i].bits!=b.draft[i].bits)
+                throw std::runtime_error("Distant bikes changed the first six");
+            for(size_t j=0;j<size_t(Pairs::kCars);++j)
+                if(a.pairs.slip[i][j].bits!=wide.slip[i*total+j].bits || a.pairs.code[i][j]!=wide.code[i*total+j])
+                    throw std::runtime_error("Distant bikes changed the first six pairs");
+            driver[i][0x51]=a.driver[i].follow;
+        }
+    }
+
+    // A full train: everyone behind the leader drafts and sees its neighbor.
+    for(size_t i=0;i<total;++i) {
+        driver[i][0x51]=0xff;
+        place(i,4.f,0.f,false);
+    }
+    wide.resize(total);
+    const auto train=traffic(all,wide,lap,0);
+    near(train.draft[0].host(),0,"Leader has no draft");
+    for(size_t i=1;i<total;++i) {
+        if(!(train.draft[i].host()>0.f && train.draft[i].host()<=1.f))throw std::runtime_error("Train draft");
+        if(!wide.code[i*total+i-1] || !wide.code[(i-1)*total+i])throw std::runtime_error("Train neighbor code");
+        if(train.driver[i].chain>total)throw std::runtime_error("Train chain length");
+    }
+    bool refused=false;
+    wide.resize(total-1);
+    try {traffic(all,wide,lap,0);} catch(const FormatError&) {refused=true;}
+    near(refused,1,"Mismatched wide table refused");
+
+    // The split table keeps the disc's six arrivals unless the race widens it.
+    using namespace tt::timing;
+    Split disc,field;
+    field.capacity=int(total);
+    std::array<SectorTime,total> sectors{};
+    std::array<u32,total> last{};
+    for(int i=0;i<int(total);++i) {
+        disc.record(i,1,u32(1000+10*i),last[size_t(i)],sectors[size_t(i)]);
+        field.record(i,1,u32(1000+10*i),last[size_t(i)],sectors[size_t(i)]);
+    }
+    near(disc.count,Split::disc_capacity,"Disc split capacity");
+    near(field.count,double(total),"Wide split capacity");
+    near(field.time[total-1],1120,"Last wide arrival");
+    near(field.slot[total-1],double(total-1),"Last wide slot");
+    std::array<int,total> places{};
+    for(size_t i=0;i<total;++i)places[i]=int(i)+1;
+    const auto posted=field.post(places);
+    near(posted.count,double(total),"Wide split differences");
+    near(posted.events[size_t(posted.count)-1].ms,120,"Last wide difference");
 }
 
 void test_driver() {
@@ -819,6 +955,7 @@ int main() {
         test_contact();
         test_input();
         test_timing();
+        test_wide_field();
         test_driver();
         test_motion();
         test_trip();
