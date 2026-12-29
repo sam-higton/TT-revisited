@@ -27,7 +27,7 @@ public:
     void checkpoint(); // transition or result, subject to Auto Save
     void collect();
     void begin(const std::string& series,const List& riders,std::vector<int> paints,
-               std::array<int,4> plates={-1,-1,-1,-1});
+               Plates plates=no_plates());
     void keep_in_memory() {keep_once=true;}
     void start_event();
     void close_visit(Distance last={},bool retire=false);

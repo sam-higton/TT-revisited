@@ -25,6 +25,10 @@ class Results {
     std::string action;
     tt::race::TestBoard test;
     bool school=false,challenge=false,championship=false,first_round=false;
+    // result.strb has six rows. A larger field shows a plain page instead,
+    // as GT4R does for its own large fields.
+    bool wide=false;
+    double wide_time=0;
     int phase=0;
     HudState goals;
     // SDL queues the composites until the frame is presented. Each bike
@@ -38,6 +42,8 @@ class Results {
     std::string points(int n,bool add)const;
     Row& displayed(size_t index);
     void load_trophy();
+    std::string step_wide(double dt);
+    void draw_wide(Ui&);
     void models(Ui&,std::span<const RaceHud::MovieExternal>,const std::vector<std::unique_ptr<BikeVisual>>&,render::DrawOptions);
 public:
     Results(App&,RaceHud&,const tt::race::Session&,const Ride&,const std::vector<const Bike*>&);

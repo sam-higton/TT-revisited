@@ -111,6 +111,9 @@ inline std::vector<size_t> point_order(std::span<const int> points_by_place) {
     return order;
 }
 
+// result.strb names six rows, R1 to R6.
+constexpr int kResultRows=6;
+
 // 37F6E0 indexes the last character of the movie's named row.
 inline int point_row(std::string_view name) {
     return !name.empty() && name.back()>='1' && name.back()<='6'?name.back()-'1':-1;

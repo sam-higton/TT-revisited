@@ -10,9 +10,11 @@
 #include "formats/ps2/memcard.h"
 #include <filesystem>
 #include "tt/race_grid.h"
+#include "tt/bike_setup.h"
 #include "base/file.h"
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <iostream>
 #include <numeric>
 
@@ -115,6 +117,66 @@ void starting_grids(gt4r::db::SpecDb& db,const Events& book) {
                   fixed[i].plate==-1,"Challenge opponent");
     }
     check(rng.state()==state && sizes==tt::test::counts(book.release).grids,"Fixed Challenge grids consumed a draw");
+
+    // Revisited's race field. Twelve rivals, each one admitted by the
+    // event's own entry rules, with a colour and a free race number.
+    size_t fields=0,least=~size_t{},most=0,repeats=0;
+    std::map<string,bool> complete;
+    const auto fitted=[&](const Vehicle& v) {
+        const auto [it,fresh]=complete.try_emplace(v.label,true);
+        if(fresh) {
+            try {tt::stock_bike(db,v.label);} catch(const FormatError&) {it->second=false;}
+        }
+        return it->second;
+    };
+    const auto wide=[&](const Event& event,const string& player) {
+        const auto& id=event.data.label;
+        check(event.race() && event.field()==tt::kFieldSeats && event.seats(size_t(event.data.grid)) &&
+              event.seats(size_t(tt::kFieldSeats)),"Race field size "+id);
+        const auto pool=tt::race::field_bikes(book,event,fitted);
+        check(!pool.empty(),"No motorcycle admitted to "+id);
+        const auto field=tt::race::draw_field(db,book,event,{player,0,4},tt::kEventOpponents,rng,fitted);
+        check(field.size()==size_t(tt::kFieldSeats) && field[0].car==player && !field[0].paint &&
+              field[0].plate==4,"Player entry "+id);
+        std::set<int> numbers{4};
+        std::set<string> models;
+        for(size_t i=1;i<field.size();++i) {
+            const auto& bike=book.bikes.at(field[i].car);
+            check(std::find(pool.begin(),pool.end(),field[i].car)!=pool.end(),"Rival outside the field of "+id);
+            check(field[i].paint>=0 && field[i].paint<bike.paints,"Rival paint "+id);
+            check(field[i].plate>=5 && field[i].plate<=99 && numbers.insert(field[i].plate).second,"Rival number "+id);
+            models.insert(field[i].car);
+        }
+        const auto others=size_t(std::count_if(pool.begin(),pool.end(),[&](const string& car){return car!=player;}));
+        // No model repeats while another admitted one is still without a place.
+        check(models.size()>=std::min(others,size_t(tt::kEventOpponents)),"Repeated rival "+id);
+        if(others>=size_t(tt::kEventOpponents))check(!models.contains(player),"Player model drawn early "+id);
+        ++fields;
+        least=std::min(least,pool.size());
+        most=std::max(most,pool.size());
+        repeats+=others<size_t(tt::kEventOpponents);
+        if(std::getenv("TTR_FIELD_LIST"))std::cerr<<"FIELD "<<id<<" pool="<<pool.size()<<" models="<<models.size()<<"\n";
+        return pool;
+    };
+    rng=RaceRandom(RaceRandom::kStart,true);
+    for(const auto& s:book.series)for(const auto& id:s.rounds) {
+        const auto& event=book.event(id);
+        const auto entrant=std::find_if(book.bikes.begin(),book.bikes.end(),[&](const auto& row) {
+            return event.accepts(row.second) && fitted(row.second);
+        });
+        check(entrant!=book.bikes.end(),"No entrant for "+id);
+        for(const auto& car:wide(event,entrant->first))
+            check(event.accepts(book.bikes.at(car)),"Ineligible rival in "+id);
+    }
+    for(const auto& [label,bike]:book.bikes)
+        if(const auto* event=book.arcade(label);event && event->race() && fitted(bike))wide(*event,label);
+    const auto& one_make=book.event("tt_tmax_0301");
+    for(const auto& car:tt::race::field_bikes(book,one_make,fitted))
+        check(one_make.accepts(book.bikes.at(car)),"One-make field");
+    for(const auto& key:book.challenges)check(!book.event(key).race() && book.event(key).field()==book.event(key).data.grid,
+                                              "Challenge field changed");
+    for(const auto& key:book.licenses)check(!book.event(key).race(),"License field changed");
+    std::cout<<fields<<" race fields of "<<tt::kFieldSeats<<": "<<least<<" to "<<most<<" admitted models, "<<repeats<<" repeat a model\n";
 }
 
 void editor_sheets(gt4r::db::SpecDb& db,const Events& book) {
@@ -379,6 +441,11 @@ void editor_prizes(Saves& store,const Events& book) {
     rejects([&]{editor.offer(street,0);});
     editor.offer(street);
     check(p.result(street).present==0 && p.result(street).spot==15,"Event offer keeps spot record");
+    editor.race(street,tt::kFieldSeats);
+    check(p.result(street).place==tt::kFieldSeats && (p.result(street).unit(book.event(street))>>4&15)==7,
+          "The editor sets the last place of the wider field");
+    rejects([&]{editor.race(street,tt::kFieldSeats+1);});
+    editor.race(street,1);
     editor.race(cup,4);
     check(row(cup).rows.empty(),"Number-only result cannot recover a plate");
     editor.race(cup,3);
@@ -542,11 +609,13 @@ void test(const Events& book,const string& dir) {
             paints[0]=p.garage.at(ids[0]).begin()->first;
             p.enter(book,s.id,ids,paints);
             const auto number=p.riding().plate;
-            p.cup.plates={number,31,84,40};
+            p.cup.plates=tt::no_plates();
+            p.cup.plates[0]=number,p.cup.plates[1]=31,p.cup.plates[2]=84,p.cup.plates[3]=40;
             auto file=p.encode();
             check(file.find("\nplates = ")==string::npos && p.cup.plates[2]==84,"Live grid number leaked to file");
             const auto first_save=Progress::decode(book,file);
-            const std::array resumed{number,-1,-1,-1};
+            auto resumed=tt::no_plates();
+            resumed[0]=number;
             auto legacy=[&](const string& line){
                 auto old=file;
                 old.insert(old.find("[series]\n")+9,"plates = "+line+"\n");
@@ -589,6 +658,92 @@ void test(const Events& book,const string& dir) {
             ++rounds;
         }
         check(p.cup.series.empty(),"Still entered");
+    }
+    {
+        // Revisited's field of thirteen. The rider file keeps every place.
+        // The disc's result code names places one to eight and its values
+        // above are medals, so a lower place must reach the menus as eighth.
+        auto wide=p;
+        std::set<int> finished;
+        size_t races=0;
+        auto codes=[&](const string& id,int place,const string& what) {
+            const auto bits=wide.result(id).unit(book.event(id));
+            const int code=std::min(place,kCodedPlaces)-1;
+            check(wide.result(id).place==place && (bits&15)==2 && int(bits>>4&15)==code && int(bits>>8&15)==code,
+                  what+" "+id+" from place "+std::to_string(place));
+        };
+        for(auto& s:book.series) {
+            const auto& first=book.event(s.rounds.front());
+            const bool series=!s.championship.empty();
+            auto owned=[&](const Event& e) {
+                for(auto& [id,o]:wide.garage)if(e.accepts(book.bikes.at(id)))return id;
+                throw FormatError("Unreachable "+e.data.label);
+            };
+            List ids{owned(first)};
+            for(int i=1;i<first.field();++i)ids.push_back(first.grid[size_t(i-1)%first.grid.size()].car);
+            check(ids.size()==size_t(tt::kFieldSeats),"Race field "+s.id);
+            std::vector<int> paints(ids.size()),total(ids.size());
+            paints[0]=wide.garage.at(ids[0]).begin()->first;
+            if(series) {
+                wide.records.erase(s.championship);
+                wide.enter(book,s.id,ids,paints);
+                roundtrip(wide,book);
+                check(wide.cup.riders==ids,"Thirteen entrants after a reload "+s.id);
+            }
+            for(size_t n=0;n<s.rounds.size();++n) {
+                const auto& id=s.rounds[n];
+                const auto& e=book.event(id);
+                const int place=1+int((races*5+12)%size_t(tt::kFieldSeats));
+                Finish f;
+                f.key=id;
+                f.bike=series?ids[0]:owned(e);
+                f.places.resize(ids.size());
+                for(int i=1,next=1;i<int(f.places.size());++i,++next) {
+                    if(next==place)++next;
+                    f.places[size_t(i)]=next;
+                }
+                f.places[0]=place;
+                f.elapsed=160000;
+                f.best=79000;
+                wide.records.erase(id);
+                wide.last_place=0;
+                const bool last=series && n+1==s.rounds.size();
+                const auto a=wide.finish(book,f,series);
+                codes(id,place,"Result code");
+                check(a.win==(place==1) && wide.last_day.type==3 &&
+                      wide.last_day.b1==std::min(place,kCodedPlaces)-1,"Diary place "+id);
+                if(!series)check(wide.last_place==std::min(place,kCodedPlaces),"Last place "+id);
+                if(series) {
+                    for(size_t i=0;i<total.size();++i)total[i]+=Championship::points_for(f.places[i]);
+                    check(a.points==total,"Points of thirteen "+id);
+                    if(!last)check(wide.cup.round==n+1 && wide.cup.points==total,"Series round "+id);
+                }
+                if(place==tt::kFieldSeats) {
+                    auto bad=wide.encode();
+                    const auto row="\n"+id+" = 13 ";
+                    const auto at=bad.find(row);
+                    check(at!=string::npos,"Saved place "+id);
+                    bad.replace(at+row.size()-3,2,"14");
+                    rejects([&]{Progress::decode(book,bad);});
+                }
+                roundtrip(wide,book);
+                if(last) {
+                    const int rank=1+int(std::count_if(total.begin()+1,total.end(),[&](int score){return score>=total[0];}));
+                    check(wide.cup.series.empty() && a.overall==(total[0]>0?rank:6),"Overall place "+s.id);
+                    if(total[0]>0)codes(s.championship,rank,"Championship code");
+                    else check(!wide.result(s.championship).place,"Pointless championship "+s.id);
+                }
+                finished.insert(place);
+                ++races;
+            }
+        }
+        check(finished.size()==size_t(tt::kFieldSeats) && races==rounds,"Every place of the wider field");
+        for(const auto& [key,r]:wide.records) {
+            const auto& e=book.event(key);
+            if(e.test() || e.challenge())continue;
+            const auto bits=r.unit(e);
+            for(int at:{4,8})check((bits>>at&15)<u32(kCodedPlaces) || (bits>>at&15)==15,"Medal code for a place "+key);
+        }
     }
     check(p.ending,"World series did not unlock the ending");
     check(p.closet.size()==counts.earned_gear && p.closet.contains("shei0018") && p.closet.contains("shei0028") &&

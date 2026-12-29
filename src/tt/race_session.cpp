@@ -46,8 +46,9 @@ bool Rules::training(const std::string& name) {
 void Rules::competition(ByteSpan row) {
     if(row.size()<0x94)throw FormatError("Short TT event settings");
     limit_minutes=gt3r::rd16(row,0x18);
+    entry_kmh={};
     entry_kmh[0]=row[0x42];
-    for(size_t i=1;i<entry_kmh.size();++i)entry_kmh[i]=row[0x7f+i];
+    for(size_t i=1;i<size_t(kDiscSeats);++i)entry_kmh[i]=row[0x7f+i];
     // 305B24 truncates the player distance to a signed halfword.
     // 2E92B0 uses explicit rolling positions ahead of the course
     // settings. A zero rival speed inherits +42 at 2F1428.
@@ -56,7 +57,7 @@ void Rules::competition(ByteSpan row) {
         entry_start=true;
         approach=-distance;
         speed_kmh=entry_kmh[0];
-        for(size_t i=1;i<position.size();++i)
+        for(size_t i=1;i<size_t(kDiscSeats);++i)
             position[i]=float(gt3r::read_le<gt3r::s16>(row,0x2c+2*i));
     }
     // 305930..3059EC. Front, rear, throttle, brake, corner and
@@ -188,10 +189,23 @@ Rules Rules::from_event(const tour::Event& event,unsigned flags) {
     r.approach=event.approach;
     r.hold_steps=r.judge.time_limit*60;
     if(r.pursuit()) {
-        for(size_t i=1;i<r.position.size();++i)
+        for(size_t i=1;i<size_t(kDiscSeats);++i)
             r.position[i]=float(gt3r::read_le<gt3r::s16>(row.bytes,0x2c+2*i));
     }
     return r;
+}
+
+// 2E92B0 places four entries from the RACE row. Keep those rolling
+// positions for a disc-sized grid only. Beyond it, fall back to the
+// driver file's distance, speed and spacing (2F1878).
+void Rules::course_grid() {
+    // The row paces three rivals. Every rival of a wider grid rides alike.
+    for(size_t i=1;i<entry_kmh.size();++i)entry_kmh[i]=0;
+    if(!entry_start)return;
+    entry_start=false;
+    approach=-1;
+    speed_kmh=Rules{}.speed_kmh;
+    position={};
 }
 
 Session::Session(const Runway& runway,ByteSpan section,ByteSpan ad,Rules settings):
@@ -206,7 +220,16 @@ Session::Session(const Runway& runway,ByteSpan section,ByteSpan ad,Rules setting
         gt4r::race::apply_drivers_file(start,ad);
         if(rules.trial) {
             if(rules.practice) {
-                const auto slots=gt4r::race::practice_starts(start,std::clamp(rules.practice_entries,2,4));
+                const int count=std::clamp(rules.practice_entries,2,kMaxField);
+                auto slots=gt4r::race::practice_starts(start,size_t(std::min(count,kDiscSeats)));
+                // The disc spaces four entries 100 m apart. A larger field keeps
+                // the player's run-up and shares the lap ahead of it.
+                if(count>kDiscSeats) {
+                    const float step=std::min(100.f,float(runway.length)/float(count+1));
+                    const auto rival=slots[1];
+                    slots.resize(size_t(count),rival);
+                    for(int i=1;i<count;++i)slots[size_t(i)].distance_m=slots[0].distance_m+step*float(i);
+                }
                 for(auto& slot:slots)practice_distances.push_back(slot.distance_m);
                 rules.approach=-int(slots[0].distance_m);
                 rules.speed_kmh=int(slots[0].speed_kmh);
@@ -299,6 +322,11 @@ Start Session::start(size_t i,int& crossings,bool& behind) const {
         const auto& set=data.sets.front();
         spacing=set && (*set)[0x26]?float((*set)[0x26]):30.f;
     } else if(!rules.course_start)spacing=std::min(field.length/(float(n)*4),spacing);
+    // The course spacing suits the disc's four entries. A larger field
+    // shares that train's length, no closer than four bike lengths. As on
+    // the disc, the leading rivals begin beyond the line.
+    if(n>size_t(kDiscSeats) && rules.players==1 && !rules.standing && !rules.trial && !rules.disqualify)
+        spacing=std::max(spacing*float(kDiscSeats-1)/float(n-1),std::min(spacing,8.f));
     const size_t place=rules.places.empty()?(i?i-1:n-1):size_t(rules.places.at(i));
     // 2E93E8 subtracts *this* entrant's grid number from the
     // player's. Qualifying can put bikes behind the player.
@@ -436,7 +464,8 @@ void Session::move_riders(motion::StepRecord* record) {
 void Session::begin(bool demo) {
     if(rules.online || rules.players!=1 || rules.trial || rules.disqualify)rules.behavior.reset();
     const auto n=field.bikes.size();
-    if(n<1 || n>size_t(rules.online || rules.behavior?kMaxField:4) || rules.players<1 || size_t(rules.players)>n)
+    // The shared event rules and the online tables seat six.
+    if(n<1 || n>size_t(rules.online || rules.behavior?kOnlineField:kMaxField) || rules.players<1 || size_t(rules.players)>n)
         throw FormatError("Invalid motorcycle field");
     if(rules.online && (!rules.standing || rules.players<2 || rules.disqualify || rules.entry_start || rules.trial))
         throw FormatError("Invalid online race rules");
@@ -454,6 +483,8 @@ void Session::begin(bool demo) {
     exercise_demo=demo && rules.exercise();
     signals={}; // RaceCourse 34A7D0
     splits={};
+    // 30E288 keeps six times per sector. A larger field needs a row each.
+    if(n>size_t(timing::Split::disc_capacity))for(auto& row:splits)row.capacity=int(n);
     fastest={};
     entries.assign(n,{});
     cpu.assign(n,false);
@@ -1085,7 +1116,8 @@ PadFrame Session::demonstrate() const {
 size_t Session::Snapshot::size_bytes() const {
     size_t n=sizeof(*this)+bodies.bodies().size()*(sizeof(CourseObjects::Body)+sizeof(int))
         +bodies.hits().size()*sizeof(CourseObjects::Hit)+bodies.contacts().size()*(sizeof(int)+sizeof(float))
-        +contacts.size()*sizeof(gt4r::sim::collide::Body)+entries.size()*sizeof(Entry)+riders.size()*sizeof(RiderState);
+        +contacts.size()*sizeof(gt4r::sim::collide::Body)+entries.size()*sizeof(Entry)+riders.size()*sizeof(RiderState)
+        +wide.slip.size()*sizeof(decltype(wide.slip)::value_type)+wide.code.size();
     for(const auto& bike:bikes) n+=sizeof(bike)+bike.points.size()+bike.state.bytes.size()+
         bike.driver.bytes.size()+bike.view.bytes.size()+bike.feedback.bytes.size()+bike.profile.bytes.size()+
         bike.hull.bytes.size();
@@ -1093,7 +1125,7 @@ size_t Session::Snapshot::size_bytes() const {
 }
 Session::Snapshot Session::capture() const {
     return {this,bodies,clock,timer,rank,splits,fastest,signals,entries,cpu,done,winner,result_step,field.seed,field.steps,held_ticks,field.pairs,
-            field.bikes,field.bodies,field.penalties,field.no_contact,riders};
+            field.bikes,field.bodies,field.penalties,field.no_contact,riders,field.wide};
 }
 // The live lap's starting moment can be given directly to a second
 // solo session. Keep the two sessions' ownership and wear data local.
@@ -1126,6 +1158,7 @@ bool Session::restore(const Snapshot& s) {
     field.steps=s.steps;
     held_ticks=s.held_ticks;
     field.pairs=s.pairs;
+    field.wide=s.wide;
     field.bikes=s.bikes;
     field.bodies=s.contacts;
     field.penalties=s.penalties;

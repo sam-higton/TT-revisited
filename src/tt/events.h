@@ -2,6 +2,7 @@
 
 #include "gt4r/formats/db/race_events.h"
 #include "tt/release.h"
+#include "tt/field_size.h"
 
 #include <map>
 #include <set>
@@ -45,6 +46,12 @@ struct Event {
     bool accepts(const Vehicle& bike) const;
     bool test() const {return license_number(data.label)>0;}
     bool challenge() const {return data.label.starts_with("ttc01_");}
+    // The disc enters data.grid motorcycles. Revisited fills every race to
+    // kFieldSeats. License tests and challenges keep their scripted entries.
+    bool race() const {return !test() && !challenge() && data.grid>1;}
+    int field() const {return race()?kFieldSeats:data.grid;}
+    // A saved series or replay may still hold the disc's smaller field.
+    bool seats(size_t count) const {return count==size_t(data.grid) || count==size_t(field());}
     bool timed() const {return data.target_ms[2]!=0;}
     bool overtake() const {return challenge() && !timed();}
     int medal(u32 ms) const;

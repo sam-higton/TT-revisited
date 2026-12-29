@@ -19,10 +19,13 @@ using gt4r::course::AiData;
 using gt4r::course::Runway;
 using gt4r::course::Vec3;
 
-// The traffic, contact, ranking and timing tables all have six seats.
-// Disc events and their recordings keep TT's four-entry limit.
-constexpr int kMaxField = gt4r::sim::collide::kMaxBodies;
-static_assert(kMaxField == motion::Pairs::kCars && kMaxField == 6);
+// The original traffic, contact, ranking and timing tables have six
+// seats, which is also the size of an online grid and of a custom event's
+// field. A Revisited race event fills kFieldSeats. License tests,
+// Challenges and split battle keep the entries of their RACE rows.
+constexpr int kMaxField = kFieldSeats;
+constexpr int kOnlineField = gt4r::sim::collide::kMaxBodies;
+static_assert(kOnlineField == motion::Pairs::kCars && kOnlineField == 6 && kOnlineField <= kMaxField);
 
 // 33C240 calls 375CB8 before 33C2B0 calls the conductor. The tick
 // that decrements M+BC to zero already runs with the wheels released.
@@ -59,7 +62,8 @@ struct Rules {
     bool school_preview=false; // 114738, M+DC while the lesson runs behind Quick
     bool school_ghost_slot=false;
     bool entry_start=false; // explicit RACE positions suppress the course's rolling-start clock latch
-    std::array<gt3r::u8,4> entry_kmh{};
+    // The RACE row describes kDiscSeats entries. Later seats stay zero.
+    std::array<gt3r::u8,kMaxField> entry_kmh{};
     int practice_entries=2;
     int rolling_ticks=0;
     // Entry -> zero-based starting place. An empty grid uses the
@@ -74,7 +78,7 @@ struct Rules {
     float guide_pace=1; // Generated License School demonstrations only.
     int signs=0, pattern=0, approach=-1, hold_steps=0;
     float box_metres=0;
-    std::array<float,4> position{};
+    std::array<float,kMaxField> position{};
     std::array<u32,3> targets{};
     gt4r::race::LicenseRules judge{};
     // 30FEB8, used by the meter even when the rider is under AI control.
@@ -89,6 +93,9 @@ struct Rules {
     bool rejoin_exclusion() const {return !(trial && !practice) && (!disqualify || challenge);}
     bool exercise() const {return stop_box || slalom || circle;}
     static Rules from_event(const tour::Event& event,unsigned pattern=0);
+    // A grid wider than the RACE row's explicit places starts from the
+    // course's own rolling start, like an event without them.
+    void course_grid();
     gt4r::sim::Spec race_spec(gt4r::sim::Spec bike,size_t rider=0) const;
     bool training(const std::string& course);
 private:
@@ -240,6 +247,7 @@ public:
         motion::RaceLimits penalties;
         unsigned no_contact;
         std::vector<RiderState> riders;
+        motion::WidePairs wide;
         size_t size_bytes() const;
     };
     Snapshot capture() const;

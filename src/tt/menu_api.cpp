@@ -86,13 +86,18 @@ Gear Menu::gear(size_t i) const {
 // grid selection. Only the copy going into the race changes. In particular
 // the closet and the independently selected riding form survive a redraw.
 Gear Menu::race_gear(size_t index,const string& bike,const std::function<u32()>& draw) const {
-    const auto& rider=grid.at(index);
+    // The scripts dress the disc's four entries. A further rider of a
+    // larger field rides as one of the three rivals does and always draws
+    // an outfit assigned to its own motorcycle.
+    const bool extra=index>=grid.size();
+    const size_t seat=extra?1+(index-1)%(grid.size()-1):index;
+    const auto& rider=grid.at(seat);
     const auto it=book.rider_assignment.find(bike);
-    if(rider.set.empty() || it==book.rider_assignment.end())return gear(index);
+    if(it==book.rider_assignment.end() || it->second.empty())return gear(seat);
     const auto& names=it->second;
-    if(names.empty() || std::find(names.begin(),names.end(),rider.set)!=names.end())return gear(index);
+    if(!extra && (rider.set.empty() || std::find(names.begin(),names.end(),rider.set)!=names.end()))return gear(seat);
     const auto& selected=names[draw()%names.size()];
-    return outfit(book.rider_sets.at(selected),riding.at(index));
+    return outfit(book.rider_sets.at(selected),riding.at(seat));
 }
 Gear Menu::fitted() const {
     return outfit(closets[slot(get(*game,"current_rider"))].items,

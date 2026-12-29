@@ -18,6 +18,10 @@ using namespace tour::storage;
 constexpr size_t kMaxHold=600; // the longest start jingle
 constexpr size_t kLimit=recording::max_ticks;
 void check(bool ok){if(!ok)throw FormatError("Invalid TT replay");}
+// A starting place is one character. The disc's four use a digit, as
+// earlier files do. Places from ten on continue with letters.
+char place_code(int place){return char(place<10?'0'+place:'a'+place-10);}
+int place_of(char c){return c>='0' && c<='9'?c-'0':c>='a' && c<='z'?c-'a'+10:-1;}
 }
 
 // 5FA1D8 stores NORMAL = 0, PRO = 1 and SEMIPRO = 2. The menu
@@ -77,8 +81,11 @@ gt4r::sim::Equipment RidePlan::equipment(gt4r::db::SpecDb& db,const tour::Events
         // US pools have one equipment record per motorcycle, even
         // when several places draw the same machine in a one-make cup.
         auto it=std::find_if(rows.begin(),rows.end(),[&](const auto& r){return r.car==label;});
-        if(it==rows.end())throw FormatError("Motorcycle is missing from "+pool+": "+label);
-        eq=entered_bike(db,*it);
+        // Revisited's race fields also enter motorcycles from outside the
+        // disc pool. Those have no ENEMY_CARS record and start stock.
+        if(it!=rows.end())eq=entered_bike(db,*it);
+        else if((slot || preview) && book.event(pool).race() && book.bikes.contains(label))eq=stock_bike(db,label);
+        else throw FormatError("Motorcycle is missing from "+pool+": "+label);
     } else eq=tour::fitted_bike(db,label,tune,arcade,slot==0);
     // 408750 uses the raw category for all three owned sheets.
     if(!slot && !preview && garage_condition && from_garage())
@@ -97,7 +104,7 @@ tt::race::Rules RidePlan::rules(const tour::Events& events)const {
         // 10C4E8 clears the opponent guards on entry. Start then
         // replaces the player's temporary record at 10B128. The
         // Honda RC162 keeps its guard even in an owned Garage slot.
-        condition=mode==Mode::Free?1u:0xfu;
+        condition=mode==Mode::Free?1u:(1u<<std::max(entries(),size_t(kDiscSeats)))-1;
         const bool disabled=garage_condition?
             std::any_of(events.bikes.begin(),events.bikes.end(),[&](const auto& row) {
                 return row.second.model==model && row.second.no_wear;
@@ -126,6 +133,7 @@ tt::race::Rules RidePlan::rules(const tour::Events& events)const {
         if(!event_rules || !row_limits)r.limits={};
         options(r);
         r.places=places;
+        if(entries()>size_t(kDiscSeats))r.course_grid();
         return r;
     }
     tt::race::Rules r;
@@ -185,6 +193,7 @@ tt::race::Rules RidePlan::rules(const tour::Events& events)const {
             r.pace_mode=profile.pace_mode;
         }
     }
+    if(entries()>size_t(kDiscSeats))r.course_grid();
     return r;
 }
 
@@ -384,7 +393,7 @@ RideLog::File RideLog::file(const tour::Events& events,bool ghost)const {
     // Preserve slots separately so a pole start does not move the ports.
     if(!p.places.empty()) {
         string grid;
-        for(int place:p.places)grid+=char('0'+place);
+        for(int place:p.places)grid+=place_code(place);
         d.set("run","grid",grid);
     }
     // A recorded custom round plays as a standalone ride. Its grid is
@@ -395,8 +404,12 @@ RideLog::File RideLog::file(const tour::Events& events,bool ghost)const {
     d.set("run","lap",pack(steps.size(),time,best,first,last));
     check(countdown.size()<=kMaxHold);
     if(!countdown.empty())d.set("run","hold",pack(countdown.size()));
-    if(p.plates!=std::array{-1,-1,-1,-1})
-        d.set("run","plates",pack(p.plates[0],p.plates[1],p.plates[2],p.plates[3]));
+    if(p.plates!=no_plates()) {
+        // Four numbers as the disc's field has, then one per further entry.
+        string numbers;
+        for(size_t i=0;i<std::max(size_t(kDiscSeats),f.cars.size());++i)numbers+=(i?" ":"")+std::to_string(p.plates.at(i));
+        d.set("run","plates",numbers);
+    }
     d.set("run","tune",setup(p.tune));
     if (const auto& a=p.arcade; a!=tour::ArcadeTune{})
         d.set("run","quick_tune",pack(a.front,a.rear,a.other,a.power,a.weight,a.speed));
@@ -469,7 +482,8 @@ RideLog RideLog::read(const tour::Events& book,const File& f) {
         unpack(get("event_options"),p.event_minutes,p.event_catch_up);
         check(p.event_minutes>=0 && p.event_minutes<=gt3r::data::kModEventMaxTimeLimit &&
               p.event_catch_up>=-1 && p.event_catch_up<=1);
-    } else check(f.cars.size()<=4 && get("event_options").empty());
+    // Without the options a field is a disc grid or a race event's thirteen.
+    } else check(f.cars.size()<=size_t(kFieldSeats) && get("event_options").empty());
     if(extended || get("equipment")=="event-v1") {
         std::string why;
         p.behavior=gt3r::rules::read(d,"preset.",why);
@@ -477,6 +491,8 @@ RideLog RideLog::read(const tour::Events& book,const File& f) {
         if(!p.behavior)p.behavior=std::make_shared<const gt3r::rules::Book>();
         check(!p.behavior->stops && !p.behavior->refuel_dl_s);
         for(const auto& entry:p.behavior->cars)check(!entry.change_at);
+        // The shared rules seat six.
+        check(f.cars.size()<=size_t(tt::race::kOnlineField));
     } else check(get("equipment").empty() || get("equipment")=="entered");
     p.event_setup=get("equipment")=="entered" || bool(p.behavior);
     p.qualifying_pool=get("qualifying_pool");
@@ -500,8 +516,14 @@ RideLog RideLog::read(const tour::Events& book,const File& f) {
         p.auto_tuck2=p.auto_tuck;
     }
     if(const auto numbers=get("plates");!numbers.empty()) {
-        unpack(numbers,p.plates[0],p.plates[1],p.plates[2],p.plates[3]);
-        for(int value:p.plates)check(value>=-1 && value<=104);
+        std::istringstream in(numbers);
+        in.imbue(std::locale::classic());
+        size_t count=0;
+        for(int value;in>>value;++count) {
+            check(count<p.plates.size() && value>=-1 && value<=104);
+            p.plates[count]=value;
+        }
+        check(in.eof() && count>=size_t(kDiscSeats) && count<=std::max(size_t(kDiscSeats),f.cars.size()));
     }
     unpack(get("lap"),n,log.time,log.best,log.first,log.last);
     check(mode>=0 && mode<=int(Mode::Free) && p.level>=0 && p.level<=4 && p.penalty>=0 && p.penalty<=3600);
@@ -549,7 +571,7 @@ RideLog RideLog::read(const tour::Events& book,const File& f) {
     if(const string grid=get("grid");!grid.empty()) {
         check(((p.mode==Mode::Championship && p.championship) || p.behavior) && grid.size()==f.cars.size());
         for(char c:grid) {
-            const int k=c-'0';
+            const int k=place_of(c);
             check(k>=0 && k<int(grid.size()) && std::find(p.places.begin(),p.places.end(),k)==p.places.end());
             p.places.push_back(k);
         }
@@ -559,13 +581,13 @@ RideLog RideLog::read(const tour::Events& book,const File& f) {
         check(p.event_setup && p.mode==Mode::Practice && book.contains(p.qualifying_pool));
         const auto& round=book.event(p.qualifying_pool);
         check(!round.test() && !round.challenge() && round.data.course==p.track &&
-              round.data.grid==int(f.cars.size()));
+              round.seats(f.cars.size()));
     } else check(!p.timed() || f.cars.size()==1 || (p.mode==Mode::Practice && f.cars.size()==2));
     check((p.mode==Mode::License || p.mode==Mode::Challenge || p.mode==Mode::Championship)==!p.event.empty());
     if(!p.event.empty()) {
         const auto& test=book.event(p.event);
         check(test.test()==(p.mode==Mode::License) && test.challenge()==(p.mode==Mode::Challenge));
-        check(test.data.course==p.track && test.data.grid==int(f.cars.size()));
+        check(test.data.course==p.track && test.seats(f.cars.size()));
     }
     for(size_t i=0;i<f.cars.size();++i) {
         const auto& c=f.cars[i];

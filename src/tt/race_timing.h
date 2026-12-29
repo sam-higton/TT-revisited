@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tt/bike_motion.h"
+#include "tt/field_size.h"
 #include <array>
 #include <optional>
 #include <span>
@@ -136,7 +137,7 @@ struct Pace {
     std::array<F,11> values() const;
 };
 struct Scales {
-    std::array<F,6> factor{};
+    std::array<F,kFieldSeats> factor{};
     int player=-1,anchor=-1;
     F carry{1.f};
 };
@@ -145,8 +146,8 @@ struct Field {
     int count;
     F length;
     bool finish_first,rolling;
-    std::array<int,6> order;
-    std::array<Rider,6> riders;
+    std::array<int,kFieldSeats> order;
+    std::array<Rider,kFieldSeats> riders;
     Gap gap(int a,int b) const;
     int compare(int a,int b) const;
     void rank();
@@ -203,18 +204,22 @@ struct SectorTime {
 };
 struct Split {
     int lap=-1,count=0,frozen=0;
-    std::array<u32,6> time{no_time,no_time,no_time,no_time,no_time,no_time};
+    std::array<u32,kFieldSeats> time=filled<u32,kFieldSeats>(no_time);
     // 2FB768 never initializes the unused IDs. A shorter time
     // inserted earlier on the same tick can expose such a byte.
     static constexpr u8 unused=0xff;
-    std::array<u8,6> slot{unused,unused,unused,unused,unused,unused};
+    std::array<u8,kFieldSeats> slot=filled<u8,kFieldSeats>(unused);
     int record(int rider,int index,u32 ms,u32& last,SectorTime& sector);
     struct Differences {
         struct Event {int rider,ms;};
-        std::array<Event,6> events{};
+        std::array<Event,kFieldSeats> events{};
         int count=0;
     };
     Differences post(std::span<const int> places);
+    // The original table holds six arrivals. A wider Revisited field
+    // raises the limit to its own size when the race begins.
+    static constexpr int disc_capacity=6;
+    int capacity=disc_capacity;
 };
 
 // 36BBF8, 36BC28 and 3708F0 store elapsed times from the start

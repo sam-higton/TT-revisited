@@ -3,6 +3,7 @@
 #include "tt/tuning.h"
 #include "tt/bike_traffic.h"
 #include "tt/race_timing.h"
+#include "tt/field_size.h"
 #include "game/data/event_rules.h"
 #include "gt4r/base/program_random.h"
 #include "gt4r/race/replay_file.h"
@@ -62,14 +63,15 @@ struct RidePlan {
     void start_signs(gt4r::ProgramRandom&,gt3r::u32 timer,const RidePlan* recording,bool guide);
     std::string event;
     tour::Gear gear;
-    // Number plates belong to TT's four-entry disc events. Custom fields
-    // can use every seat supported by the traffic and collision tables.
+    // Custom fields can use every seat of the shared rules' six. A race
+    // event carries kEventOpponents.
     static constexpr int max_opponents=motion::Pairs::kCars-1;
-    std::array<std::optional<tour::Gear>,max_opponents> rider_gear{};
+    static_assert(max_opponents<=kEventOpponents);
+    std::array<std::optional<tour::Gear>,kEventOpponents> rider_gear{};
     tour::Tune tune;
     tour::ArcadeTune arcade;
-    std::array<int,max_opponents> paints{};
-    std::array<int,4> plates{-1,-1,-1,-1}; // by entry, independent of grid order
+    std::array<int,kEventOpponents> paints{};
+    Plates plates=no_plates(); // by entry, independent of grid order
     std::string mode_name()const;
     int submode()const;
     tt::race::Rules rules(const tour::Events&)const;

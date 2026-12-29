@@ -14,7 +14,9 @@ void RideRound::apply(Ride& run)const {
     if(wear>=0)run.tire_damage=wear;
     run.grid=grid;
     run.opponents=int(grid.size());
-    run.paints=paints;
+    // The plan has room for a race event's twelve rivals.
+    run.paints={};
+    std::copy(paints.begin(),paints.end(),run.paints.begin());
     run.places=places;
     run.standing=standing;
     run.behavior=behavior;

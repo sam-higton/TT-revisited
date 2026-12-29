@@ -52,6 +52,11 @@ struct CourseTime {
     std::string bike;
     bool operator==(const CourseTime&) const=default;
 };
+// MRaceRecordUnit names places one to eight in four bits. The codes above
+// are medals and other outcomes, so a lower place in Revisited's wider
+// field reaches the disc's menus as eighth. The rider file keeps the place.
+inline constexpr int kCodedPlaces=8;
+constexpr int result_code(int place){return (place<kCodedPlaces?place:kCodedPlaces)-1;}
 struct Result {
     int place=0,medal=0;
     u32 best=0,lap=0,attempts=0;
@@ -77,7 +82,7 @@ struct Championship {
     std::vector<int> paints;
     // Live 3495C8 grid only. 112130 rebuilds opponents without
     // temporary numbers and 111E50 takes the player from the garage.
-    std::array<int,4> plates{-1,-1,-1,-1};
+    Plates plates=no_plates();
     int overall() const;
     int plate_place() const;
     static int points_for(int place,std::span<const int> scale={});

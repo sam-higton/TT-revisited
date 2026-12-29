@@ -259,6 +259,20 @@ set to None.** This follows [TT's contact and course rules](specs/timing.md#arca
 After the finish, the [live results](specs/timing.md#live-single-player-and-championship-results)
 keep updating as opponents cross the line.
 
+Race events and Arcade Single Race start a wider field than the disc: you
+and twelve computer riders. Their motorcycles are drawn at random from
+every model the event's entry rules admit (category, displacement and
+entry list). An event with no rule of its own keeps the class of its
+disc pool. License School, Challenge, split battle and online races keep
+their original entries. The rolling start shares the disc's train: the
+leader starts as far ahead as the disc's leader, with the others spaced
+evenly behind and you at the back. The disc's results movie has six rows,
+so these fields end on a plain results page. Championship points still go
+to the first six. The rider file keeps your place down to thirteenth. The
+disc's menus and diary know places one to eight, so a lower finish shows
+there as eighth. A series or replay saved with the disc's four entries
+still loads.
+
 In a pursuit, the [board](specs/presentation.md#challenge-board) shows
 laps left and your position. `L3P2 −3` means three laps left, second
 place and up to three seconds behind. After you take the lead, the

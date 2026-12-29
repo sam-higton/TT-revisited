@@ -710,7 +710,7 @@ class Race final:public TrackScreen {
                 else {
                     gear={};
                     static constexpr const char* suits[]{"pdi_0007","pdi_0008","pdi_0009","pdi_0010","pdi_0011","pdi_0012"};
-                    gear.suit=suits[list.size()];
+                    gear.suit=suits[list.size()%std::size(suits)];
                 }
             }
             b.start.form=gear.form;
@@ -736,12 +736,12 @@ class Race final:public TrackScreen {
                 if(offer.grid.empty() && offer.opponents>0) {
                     for(auto i:db->opponents(db->bike(offer.model),offer.opponents))offer.grid.push_back(db->bikes[i].model);
                 }
-                if(offer.grid.size()>(rules.behavior?RidePlan::max_opponents:3))
+                if(offer.grid.size()>size_t(rules.behavior?RidePlan::max_opponents:tt::kEventOpponents))
                     throw FormatError("Too many riders for this race");
                 for(const auto& model:offer.grid)add(model);
             }
         }
-        if(!offer.event.empty() && int(list.size())!=db->events.event(offer.event).data.grid)
+        if(!offer.event.empty() && !db->events.event(offer.event).seats(list.size()))
             throw FormatError("Incorrect number of riders for this race");
         race->seats(std::move(mounts),fall::recovery_clip(required(vfs,"pit/getupTEST")));
         if(trace_ui())LOG_INFO("TT riders loaded=%zu kept=%zu",list.size()-kept,kept);
@@ -2106,9 +2106,11 @@ public:
             return draw_song(host,ui,true);
         }
         const bool paused=stage==Stage::Paused;
-        const float x=w*.5f-158,y=h*.5f-124;
+        // The panel fits eight finishers. A larger field makes it taller.
+        const float tall=paused?248:248+17*float(std::max(0,race->rank.count-8));
+        const float x=w*.5f-158,y=std::max(0.f,h*.5f-tall*.5f);
         ui.fill(0,0,w,h,{0,0,0,124});
-        ui.fill_round(x,y,316,248,9,{16,21,30,235});
+        ui.fill_round(x,y,316,tall,9,{16,21,30,235});
         ui.text_big(x+12,y+10,paused?"PAUSED":"RESULTS",2);
         ui.text_right(x+304,y+13,Ui::elide(title,180),colors::kDim);
         ui.fill(x,y+34,316,2,colors::kAccent);
@@ -2147,8 +2149,8 @@ public:
             at+=16;
         }
         menu();
-        rows.render(ui,{x+8,at,300,y+225-at});
-        ui.text_center(y+232,"{Cross}  Select    {Triangle}  Back",colors::kDim);
+        rows.render(ui,{x+8,at,300,y+tall-23-at});
+        ui.text_center(y+tall-16,"{Cross}  Select    {Triangle}  Back",colors::kDim);
     }
 };
 } // namespace

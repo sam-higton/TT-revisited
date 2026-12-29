@@ -223,7 +223,7 @@ Progress Progress::decode(const Events& book,std::string_view text) {
         unpack(ranks,n[0],n[1],n[2],n[3],n[4],n[5],n[6]);
     }
     if(auto last=get("last_place");!last.empty())unpack(last,p.last_place);
-    require(p.last_place>=0 && p.last_place<=4);
+    require(p.last_place>=0 && p.last_place<=kCodedPlaces);
     if(auto days=get("days");!days.empty())unpack(days,p.days);
     else p.days=p.starts;
     require(p.days<100000000);
@@ -315,7 +315,7 @@ Progress Progress::decode(const Events& book,std::string_view text) {
             require(book.contains(k));
             auto& r=p.records[k];
             unpack(v,r.place,r.medal,r.best,r.lap,r.attempts);
-            require(r.place>=0 && r.place<=4 && r.medal>=0 && r.medal<=3);
+            require(r.place>=0 && r.place<=kFieldSeats && r.medal>=0 && r.medal<=3);
             if(auto values=d.get("presentations",k)) {
                 unpack(*values,r.present,r.spot);
                 require(r.present>=0 && r.present<=15 && r.spot>=0 && r.spot<=15);
@@ -374,7 +374,11 @@ Progress Progress::decode(const Events& book,std::string_view text) {
         const auto& series=book.cup(key);
         List entries;
         std::vector<int> points,paints;
-        for(int i=0;i<book.event(series.championship).data.grid;++i) {
+        // An earlier file holds the disc's field. Read the entries present.
+        const auto& title=book.event(series.championship);
+        int seats=title.data.grid;
+        while(seats<title.field() && !get(pack(seats),"series").empty())++seats;
+        for(int i=0;i<seats;++i) {
             unpack(get(pack(i),"series"),entries.emplace_back(),points.emplace_back());
             require(points.back()>=0 && points.back()<=1000);
             const string color=get("paint"+pack(i),"series");

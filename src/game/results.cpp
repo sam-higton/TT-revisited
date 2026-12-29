@@ -33,6 +33,10 @@ Results::Results(App& app,RaceHud& display,const tt::race::Session& race,const R
         board.begin(bikes.size(),0,{hud.word("WordOfLap"),hud.word("WordOfLaps"),hud.word("Running")},
                     ride.event_minutes>0);
         follow(race,bikes);
+        if(bikes.size()>size_t(tt::race::kResultRows)) {
+            wide=true;
+            return;
+        }
     }
     const string path=school||challenge?"menu/"+menu_language(*app.db())+"/result_license.strb":"menu/common/result.strb";
     movie=std::make_shared<const Movie>(Movie::parse(required(*host.vfs(),path)));
@@ -136,7 +140,42 @@ Results::V Results::call(string op,const std::vector<V>& args) {
     return V::number(0);
 }
 
+// The finishing order first. A championship then shows its totals, which
+// fixes the round as the movie's ranking page does.
+std::string Results::step_wide(double dt) {
+    // Cross is also the throttle. Let the page settle before reading it.
+    wide_time+=dt;
+    if(wide_time<1.5 || !host.menu().pressed(PadButton::Cross))return action;
+    if(championship && phase<3) {
+        std::vector<int> now;
+        for(auto& row:rows)now.push_back(row.points);
+        total_order=tt::race::point_order(now);
+        phase=3;
+    } else action="exit";
+    return action;
+}
+
+void Results::draw_wide(Ui& ui) {
+    const bool totals=phase==3;
+    const float w=380,line=16,h=40+line*float(rows.size());
+    const float x=(ui.width()-w)/2,y=std::max(0.f,(ui.height()-h)/2);
+    ui.fill(x,y,w,h,{0,0,0,170});
+    ui.text_center(y+8,totals?"Point ranking":"Race results",colors::kText);
+    for(size_t i=0;i<rows.size();++i) {
+        const auto& row=displayed(i);
+        const float at=y+30+line*float(i);
+        const auto color=row.bike==0?colors::kAccent:colors::kText;
+        ui.text(x+12,at,std::to_string(i+1),color);
+        ui.text(x+40,at,Ui::elide(row.name,championship && !totals?170.f:220.f),color);
+        if(championship && !totals)
+            ui.text_right(x+w-90,at,points(tour::Championship::points_for(row.place,points_by_place),true),color);
+        ui.text_right(x+w-12,at,totals?points(row.points,false):row.time,color);
+    }
+    ui.text_center(y+h+4,championship && !totals?"{Cross}  Points":"{Cross}  OK",colors::kDim);
+}
+
 std::string Results::step(double dt) {
+    if(wide)return step_wide(dt);
     if(!player)return {};
     const auto& m=host.menu();
     if(m.vertical())player->key(m.vertical()<0?0x26:0x28);
@@ -228,6 +267,7 @@ void Results::models(Ui& ui,std::span<const RaceHud::MovieExternal> ext,
 
 void Results::draw(Ui& ui,const std::vector<std::unique_ptr<BikeVisual>>& bikes,render::DrawOptions options) {
     gt4r::game_area::set_width(ui.width());
+    if(wide)return draw_wide(ui);
     if(!player)return;
     if(school && test.grade<3)hud.draw_license_targets(ui,goals);
     hud.draw_movie(*movie,*player,nullptr,[&](std::span<const RaceHud::MovieExternal> ext){models(ui,ext,bikes,options);});

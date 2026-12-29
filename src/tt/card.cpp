@@ -77,7 +77,7 @@ std::shared_ptr<Object> last_unit(Vm& vm) {
 void publish_last(Vm& vm,int place) {
     auto unit=last_unit(vm);
     unit->fields.at("type")->set(vm,Value::string(place?"event":"none"));
-    unit->fields.at("result")->set(vm,Value::integer(place?place-1:15));
+    unit->fields.at("result")->set(vm,Value::integer(place?result_code(place):15));
     for(auto name:{"present_result","spot_result"})unit->fields.at(name)->set(vm,Value::integer(15));
 }
 void records(GameState& g,const Events& book,const Progress& p) {
@@ -152,7 +152,7 @@ Progress Card::snapshot() const {
     auto last=last_unit(rt.vm());
     const auto text=last->get("result").to_string();
     p.last_place=last->get("type").to_string()=="event" && text.size()==1 &&
-        text[0]>='1' && text[0]<='4'?text[0]-'0':0;
+        text[0]>='1' && text[0]<='0'+kCodedPlaces?text[0]-'0':0;
     for(auto& [key,r]:p.records) {
         const auto unit=book.event(key).unit;
         if(unit>=g.race_units.size())continue;
@@ -347,7 +347,8 @@ void Card::close_visit(Distance last,bool retire) {
         else if(!p.cup.series.empty()) {
             // Suspending in the current process has the same effect
             // as loading the saved series. Next Race bypasses this.
-            p.cup.plates={p.garage.at(p.cup.riders.front()).at(p.cup.paints.front()).plate,-1,-1,-1};
+            p.cup.plates=no_plates();
+            p.cup.plates[0]=p.garage.at(p.cup.riders.front()).at(p.cup.paints.front()).plate;
         }
         p.aspec_distance+=last.aspec;
         p.bspec_distance+=last.bspec;
@@ -363,7 +364,7 @@ void Card::close_visit(Distance last,bool retire) {
     g.aspec_distance=profile.aspec_distance;
     g.bspec_distance=profile.bspec_distance;
 }
-void Card::begin(const string& series,const List& riders,std::vector<int> paints,std::array<int,4> plates) {
+void Card::begin(const string& series,const List& riders,std::vector<int> paints,Plates plates) {
     auto p=snapshot();
     p.enter(book,series,riders,std::move(paints));
     std::copy(plates.begin()+1,plates.end(),p.cup.plates.begin()+1);
