@@ -8,10 +8,12 @@ a PS2 BIOS, an emulator, a save state or an extracted game directory.
 
 Choose your ISO or CHD in the launcher, or pass its quoted path to `build/ttr`. The disc determines
 which menu scripts, motorcycle catalog, prizes, films and sound banks load.
-Europe prompts for a language on a normal boot. The selected language is
-saved for subsequent visits, including direct starts with `--screen title`.
-For a fresh European profile, set `TTR_LANGUAGE` to `GB`, `FR`, `DE`, `ES`
-or `IT` to choose the initial language. British English is the default.
+On the European disc, choose a language the first time you start the game.
+TT remembers your choice even if you quit before creating a rider. To change
+it later, open **Options → Language** from the title menu.
+On a fresh profile, `TTR_LANGUAGE` sets the initial selection to `GB`, `FR`,
+`DE`, `ES` or `IT`. British English is the default. A saved choice takes
+precedence, including on direct starts with `--screen title`.
 The disc menus and names use the selected language. Revisited's own controls
 and editor labels remain in English. PAL films play at 25 frames per second.
 The native race simulation uses 60 steps per second across releases.
@@ -110,6 +112,34 @@ margins on a wide display are outside that page.
 For a bug report, open **Settings → Disc & saves → About** or run
 `build/ttr --version`. Both show the TT, GT4 and GT3 revisions compiled
 into the game. TT can use a newer GT3 revision than the one recorded by GT4.
+
+### Race display mods
+
+Install a ZIP in **Settings → Mods** and open the mod’s page. For *TV Timing* or radar,
+turn on **Show during races**. *Race Director* uses **Allow camera changes** to follow
+riders in offline replays until you take over. *Race Report* uses **Save race results**
+to write a summary of your last offline ride. For *Engine Curve Peaks*, turn on
+**Show on Engine Curve** and open a bike with published figures in **Bike database**.
+
+These switches start off. Only turn them on if you trust the author. If the mod’s code or
+permissions change, review it again. A pack’s bikes or events can stay enabled separately.
+Split screen keeps the original display. Online rides follow the host’s
+[race display rule](ONLINE.md#set-up-the-race).
+See the [shared overlay guide](https://github.com/matt-pulsipher/GT3-revisited/blob/1384cb4310d51e33f1c55dbcebedfa61cabdaf65/docs/OVERLAYS.md).
+
+### Offline events
+
+Install and enable a TT event mod in **Settings → Mods**. Open **Event creator**, choose the event
+and select **Ride**. The Event row only appears when compatible presets are installed. Choose
+**Custom** to return to the ordinary editor. *Tsukuba Sprint* demonstrates a fixed grid and
+per-rider settings. *Club Trophy* puts six bikes on the grid for a two-round championship.
+Keep the same bike and choose **Next round** after each result. Points carry over while you
+stay in the Event creator. Leaving the championship clears them. Standalone rides can be
+suspended. The normal career, Quick race and online rides keep their own rules.
+
+The [event guide](https://github.com/matt-pulsipher/GT3-revisited/blob/271bc2ab31613ba12bce14f197d15a0644feb4c0/docs/EVENT_RULES.md)
+covers grids, points, timed races, tire wear, time penalties, ballast and computer rider
+settings by field, rider and corner. TT has no service stops, rider changes or refueling.
 
 ### Controls
 
@@ -517,7 +547,7 @@ laps and playlists.
 | UI | App stack, controller and pointer handling, Adhoc VM, layout, glyph and page renderer | [Project screen](../src/game/project.cpp) opens `projects-tt`, `config-tt`, TT text, fonts, GPBs and media. [Menu overlay](../tools/menu.patch) adds TT's named actors, list and widget behavior and native interfaces. |
 | Boot and menus | Movie playback, scripted projects and shared transitions | [Title](../src/game/title.cpp) plays each disc's notices and boot flow. [Route](../src/game/route.cpp) connects project requests and the race screen. |
 | Garage and gear | Model decoding, scene renderer, motion channels and skinning | [Bike stage](../src/game/bike_stage.cpp) uses TT camera and light motions. [Studio](../src/game/studio.cpp) reads the model groups requested by the closet, world map, [Riding Form](specs/rider-editor.md) and award scripts. The editor uses the model viewer’s own lean and two-pass rider fit. |
-| Race | Runway, course scenery, camera paths, input devices, audio and HUD primitives | [Native race](../src/game/race.cpp) advances a two-contact motorcycle simulation at 60 steps per second. [Physics](specs/physics.md) documents the controller, engine, suspension and integration. |
+| Race | Runway, course scenery, camera paths, input devices, audio and HUD primitives | [Native race](../src/game/race.cpp) advances a two-contact motorcycle simulation at 60 steps per second. [Physics](specs/physics.md) documents the controller, engine, suspension and integration. The course, bikes and riders [stay loaded](../src/game/ride_parts.h) from a ride to the quick page and the next ride of the same visit. The rest of a race starts new. |
 | Lighting | GT4R reflection rows and GT3R lamp glows, visibility and billboards | [Course view](../src/game/track_view.cpp) reads the course's light strengths and follows [lamp mounts](../src/tt/bike_lamps.h) on the fork. |
 | Career | Scripted quick pages and garage objects | [Career](../src/game/career.cpp), [events](../src/tt/events.cpp), [progress](../src/tt/progress.cpp) and [card](../src/tt/card.cpp) handle TT's events, records, gear and rewards. |
 | Playback | Replay container, camera scripts, scrubber and photo controls | [Ride log](../src/tt/ride_log.cpp) stores the grid and controls. [Ghost](../src/game/ghost.cpp) runs an isolated race. [Photo](../src/game/photo.cpp) samples exposures from native playback. |

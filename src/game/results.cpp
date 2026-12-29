@@ -28,8 +28,10 @@ Results::Results(App& app,RaceHud& display,const tt::race::Session& race,const R
         // ResultChampionship::vf2 calls ResultArcade::vf2. Unfinished
         // opponents remain on the same live board in both modes.
         before=ride.series_points;
+        points_by_place=ride.points_by_place;
         first_round=championship && std::all_of(before.begin(),before.end(),[](int v){return v==0;});
-        board.begin(bikes.size(),0,{hud.word("WordOfLap"),hud.word("WordOfLaps"),hud.word("Running")});
+        board.begin(bikes.size(),0,{hud.word("WordOfLap"),hud.word("WordOfLaps"),hud.word("Running")},
+                    ride.event_minutes>0);
         follow(race,bikes);
         if(bikes.size()>size_t(tt::race::kResultRows)) {
             wide=true;
@@ -50,7 +52,7 @@ void Results::follow(const tt::race::Session& race,const std::vector<const Bike*
     for(size_t i=0;i<rows.size();++i) {
         if(!board.take_changed(i))continue;
         const auto& r=board.rows()[i];
-        const int total=championship?before.at(r.car)+tour::Championship::points_for(int(i)+1):0;
+        const int total=championship?before.at(r.car)+tour::Championship::points_for(int(i)+1,points_by_place):0;
         rows[i]={r.car,int(i)+1,total,true,bikes.at(r.car)->short_name,r.time};
     }
 }
@@ -105,7 +107,7 @@ Results::V Results::call(string op,const std::vector<V>& args) {
             for(size_t i=0;i<rows.size();++i) {
                 const auto& row=displayed(i);
                 LOG_INFO("TT series points phase=%d row=%d slot=%d before=%d add=%d total=%d",phase,int(i),
-                         row.bike,before.at(row.bike),tour::Championship::points_for(row.place),row.points);
+                         row.bike,before.at(row.bike),tour::Championship::points_for(row.place,points_by_place),row.points);
             }
         }
         if(op=="GETPOINT") {
@@ -115,7 +117,7 @@ Results::V Results::call(string op,const std::vector<V>& args) {
             // rewrites only +378 (CB_GETTIME), leaving +398 in add order.
             if(!phase)return V::string({});
             return V::string(phase>=2?points(rows[previous_order[i]].points,false):
-                points(tour::Championship::points_for(i+1),true));
+                points(tour::Championship::points_for(i+1,points_by_place),true));
         }
     }
     const int i=args.empty()?-1:int(args.front().to_number());
@@ -131,7 +133,7 @@ Results::V Results::call(string op,const std::vector<V>& args) {
         if(!row)return V::string({});
         if(phase==3)return V::string(points(row->points,false));
         if(phase==2)return V::string(std::to_string(before.at(row->bike))+" +"+
-            points(tour::Championship::points_for(row->place),false));
+            points(tour::Championship::points_for(row->place,points_by_place),false));
         return V::string(row->time);
     }
     if(op=="CB_ENABLEEXIT")return V::number(1);
@@ -166,7 +168,7 @@ void Results::draw_wide(Ui& ui) {
         ui.text(x+12,at,std::to_string(i+1),color);
         ui.text(x+40,at,Ui::elide(row.name,championship && !totals?170.f:220.f),color);
         if(championship && !totals)
-            ui.text_right(x+w-90,at,points(tour::Championship::points_for(row.place),true),color);
+            ui.text_right(x+w-90,at,points(tour::Championship::points_for(row.place,points_by_place),true),color);
         ui.text_right(x+w-12,at,totals?points(row.points,false):row.time,color);
     }
     ui.text_center(y+h+4,championship && !totals?"{Cross}  Points":"{Cross}  OK",colors::kDim);
@@ -188,7 +190,6 @@ std::string Results::step(double dt) {
 
 void Results::load_trophy() {
     const int kind=page::LicenseTrophy::kind_for(test.grade);
-    if(kind<=0)return;
     auto data=required(*host.vfs(),challenge?"race/trophy_ttc.mdl":"race/trophy_tt.mdl");
     gt3r::gtm1::Options o;
     o.program_alpha_test=true;
@@ -236,7 +237,6 @@ void Results::models(Ui& ui,std::span<const RaceHud::MovieExternal> ext,
         options.composite_alpha=std::clamp(box.opacity,0.f,1.f);
         if(box.name=="TropyPanel" && is_test() && test.grade<3) {
             if(!trophy)load_trophy();
-            if(!trophy)continue;
             ItemLights light{};
             light.count=1;
             for(int j=0;j<3;++j)light.ambient[j]=.3f,light.diffuse[0][j]=light.specular[0][j]=.5f;

@@ -6,10 +6,12 @@ Uses the ordinary pad input, renderer and filesystem. No savestate, injected men
 actions, extracted artwork or pre-existing profile is required.
 """
 import configparser
+import hashlib
 import json
 import os
 import re
 from pathlib import Path
+from shutil import copytree
 import struct
 import subprocess
 from tempfile import TemporaryDirectory
@@ -77,6 +79,13 @@ def ticks(command):
     if command in ("release", "enter", "delete") or "=" in command:
         return 0
     return 8
+
+
+def ride_keys(scenario, timeout=90):
+    # The last line tt_ride_test prints is the scenario's controls for --keys.
+    driver = APP.with_name("tt_ride_test" + APP.suffix)
+    return subprocess.run([driver, DISC, scenario, "--keys"], capture_output=True,
+                          check=True, text=True, timeout=timeout).stdout.splitlines()[-1]
 
 
 # Controller, layout, dead zone, response, mouse steering, then rumble.
@@ -156,7 +165,7 @@ class GameHarness:
         if stubs.exists():
             self.assertEqual(stubs.read_text()[:1500], "", f"Unresolved menu calls in {name}")
         for line in log.splitlines():
-            self.assertNotRegex(line, r"script error|TT menu:|no button named|--keys: could not read|TT stage [^:]+:")
+            self.assertNotRegex(line, r"script error|TT menu:|no (button|control) named|--keys: could not read|TT stage [^:]+:")
         for marker in expected:
             self.assertIn(marker, log, f"Missing {marker!r} in {name}. Last messages follow.\n{log[-1500:]}")
         pictures = [self.data / (key[5:] + ".png") for key in commands if key.startswith("shot:")]
@@ -527,15 +536,18 @@ class GameTest(GameHarness, unittest.TestCase):
         before = self.card.read_bytes(), active.read_bytes()
         imports = self.data / "imports"
         imports.mkdir(exist_ok=True)
-        # Unsupported files sort before the real import. A valid rider in
-        # each one makes this exercise filtering, independent of decoding.
-        for name in ("a.p2s", "b.bin", "c.ttrp", "rider.TtR"):
-            (imports / name).write_bytes(before[0])
+        # Unsupported files sort before the real import. A valid rider with
+        # its own name in each one makes this exercise filtering, independent of decoding.
+        files = {name: before[0].replace(b"\nrider = L\n", b"\nrider = " + letter + b"\n")
+                 for name, letter in (("a.p2s", b"A"), ("b.bin", b"B"), ("c.ttrp", b"C"), ("rider.TtR", b"L"))}
+        self.assertEqual(len(set(files.values())), len(files))
+        for name, data in files.items():
+            (imports / name).write_bytes(data)
         self.run_game("host_imported", "wait36,down,wait13,cross,wait21,shot:host_copy,start,wait24",
                       "TT editor saved rider-2.ttr backup=", screen="saveeditor")
         self.assertEqual(self.card.with_name("rider-2.ttr").read_bytes(), before[0])
         self.assertEqual((self.card.read_bytes(), active.read_bytes()), before)
-        self.assertTrue(all(path.read_bytes() == before[0] for path in imports.iterdir()))
+        self.assertEqual({path.name: path.read_bytes() for path in imports.iterdir()}, files)
         self.assertFalse((self.data / "replays").exists())
 
     def test_editor_file_picker(self):
@@ -830,7 +842,7 @@ class GameTest(GameHarness, unittest.TestCase):
         (blocked / "occupied").touch()
         log = self.run_game("blocked_day", free + "wait240,shot:failed_day,cross,wait161,shot:retry_day,"
                             "triangle,wait74,right,wait25,cross,wait290,shot:back_to_course",
-                            "TT request freerun freerun", "TT menu save blocked")
+                            "TT request freerun freerun")
         self.assertEqual(log.count("TT menu save blocked"), 2)
         self.assertEqual(log.count("TT command COMMAND_EXIT"), 3)
         self.assertIn("TT focus ttmode TTmodeProject::CourseEntryRoot", log.rsplit("TT command COMMAND_EXIT", 1)[1])
@@ -916,11 +928,7 @@ class GameTest(GameHarness, unittest.TestCase):
 
     def test_recorded_school(self):
         self.recorded_demo("uslt10001")
-        self.use_default_rider()
-        with (self.data / "gt4r-options.txt").open("a") as settings:
-            settings.write('automatic_gear = 0\nlicense_transmission_MT = 0\n'
-                           'professional_control_1p = "PRO"\nsteering_assist_1p = "SIMULATION"\n'
-                           'strict_judgment = 1\nactive_steering_1p = 1\n')
+        self.create_manual_rider()
         before = self.card.read_bytes()
         log = self.run_game("recorded_school", "wait80,down,wait30,cross,wait140,cross,wait130,cross,wait120,"
                             "cross,wait150,cross,wait190,right,wait25,cross,wait2360,shot:demo,"
@@ -946,12 +954,15 @@ class GameTest(GameHarness, unittest.TestCase):
     def test_manual_license(self):
         self.check_manual_license()
 
-    def check_manual_license(self, reject=False):
+    def create_manual_rider(self):
         self.use_default_rider()
         with (self.data / "gt4r-options.txt").open("a") as settings:
             settings.write('automatic_gear = 0\nlicense_transmission_MT = 0\n'
                            'professional_control_1p = "PRO"\nsteering_assist_1p = "SIMULATION"\n'
                            'strict_judgment = 1\nactive_steering_1p = 1\n')
+
+    def check_manual_license(self, reject=False):
+        self.create_manual_rider()
         # Demonstration owns its controls while it plays. Start must
         # recover the rider's options on the already loaded course.
         log = self.run_game("manual", "wait80,down,wait30,cross,wait140,cross,wait130,cross,wait120,"
@@ -1125,7 +1136,7 @@ class GameTest(GameHarness, unittest.TestCase):
         # 33D870 uses Start alone. Cross must leave playback running.
         log = self.run_game("attract", "wait96,shot:title,triangle,wait550,shot:show,cross,wait120,"
                             "shot:still_playing,start,wait7,shot:fading,wait12,shot:dimmed,wait10,"
-                            "shot:exited,wait222", "TT attract replay",
+                            "shot:exited,wait222",
                             "TT theater attract " + order[0], "TT theater end=2", "TT attract return arcade")
         self.assertEqual(log.count("TT attract replay"), 1)
         before, closing = log.split("TT replay stop tick=")
@@ -1178,7 +1189,6 @@ class GameTest(GameHarness, unittest.TestCase):
         saved = folder / source.name
         folder.mkdir()
         saved.write_bytes(source.read_bytes())
-        self.assertEqual(saved.read_bytes(), source.read_bytes())
         log = self.run_game("imported_ride", "wait315,right,wait53,cross,wait39,right,wait43,shot:entry,"
                             "cross,wait330,shot:play,wait15000,shot:back",
                             "TT theater single " + saved.name, "TT playback tt_tsukuba ttsu0020 slots=4 hold=0 ghost=0",
@@ -1293,8 +1303,6 @@ class GameTest(GameHarness, unittest.TestCase):
                               "cross,wait253,left,left,left,wait55,shot:loaded,cross,wait555,shot:race,"
                               "start,wait93,down,wait18,cross,wait555,shot:retried",
                               "TT command COMMAND_LOAD_GHOST",
-                              "TT ghost approach first=0 held=479", "TT ghost ready before release tick=0",
-                              "TT ride tt_testcourse_500m ttya0013 slots=1 hold=479 ghost=1",
                               "TT display slot=0 view=1 metric=1 line=0", trace_input=True)
         self.assertEqual(ghost.count("TT ghost ready before release tick=0"), 1)
         self.assertEqual(ghost.count("TT ghost approach first=0 held=479 ready=1"), 2)
@@ -1379,9 +1387,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.use_default_rider()
         # Generate host controls on the same disc. The rider has to win by
         # leading for ten seconds, even though the final sort puts it second.
-        driver = APP.with_name("tt_ride_test" + APP.suffix)
-        ride = subprocess.run([driver, DISC, "pursuit", "--keys"], capture_output=True,
-                              check=True, text=True, timeout=90).stdout.splitlines()[-1]
+        ride = ride_keys("pursuit")
         request = self.start_ftr() + ",wait9,"
         # Replay the win. Leave the instruments off at the first split, then
         # press Square twice. Restart before accepting the pending prize.
@@ -1451,8 +1457,7 @@ class GameTest(GameHarness, unittest.TestCase):
         # has no focused button. Both Activate and Start skip it.
         log = self.run_game("return", "wait96,shot:title,triangle,wait209,shot:opening,cross,"
                             "wait156,shot:again,wait1230,shot:idle,start,wait153,shot:loaded",
-                            "TT attract demo_movie opening", "Menu movie mpeg/tt/opening_us.pss",
-                            "TT attract return arcade")
+                            "Menu movie mpeg/tt/opening_us.pss")
         self.assertIn("TT attract unsupported recording replayTT/Rdemo000/Rdemo000", log)
         self.assertIn("TT attract unsupported recording replayTT/Rdemo001/Rdemo001", log)
         self.assertEqual(log.count("TT attract demo_movie opening"), 2)
@@ -1552,7 +1557,7 @@ class GameTest(GameHarness, unittest.TestCase):
                             "TT controls slot=0 separate=0 auto_tuck=1 rumble=1 manual=0",
                             "TT preview view=0 target=0 dive=0", "TT preview view=0 target=3 dive=0",
                             "TT preview view=-1 target=3 dive=1", "TT preview view=-1 target=3 dive=0",
-                            "TT preview stop tick=", trace_input=True)
+                            trace_input=True)
         pause = re.findall(r"TT preview paused=(\d) tick=(\d+)", log)
         self.assertEqual(len(pause), 2)
         self.assertEqual(pause, [("1", pause[0][1]), ("0", pause[0][1])])
@@ -1569,10 +1574,8 @@ class GameTest(GameHarness, unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("TTR_GAME_SERIES") == "1", "timed desktop qualification")
     def test_timed_championship_grid(self):
-        driver = APP.with_name("tt_ride_test" + APP.suffix)
         enter, _ = self.championship_entry()
-        ride = subprocess.run([driver, DISC, "tmax_qualify", "--keys"], capture_output=True,
-                              check=True, text=True, timeout=450).stdout.splitlines()[-1]
+        ride = ride_keys("tmax_qualify", 450)
         leave = ",start,wait80,down,wait19,cross,wait180"
         # A second practice without a timed lap leaves this order intact.
         keys = (enter + ",right,wait50,cross,wait9," + ride + ",shot:flying" + leave +
@@ -1598,8 +1601,7 @@ class GameTest(GameHarness, unittest.TestCase):
         self.card.write_text(initial.replace("paint = 1\n", "paint = 4\n", 1)
                              .replace("honda_forza_z_05 = 1 ", "honda_forza_z_05 = 4 ", 1))
         driver = APP.with_name("tt_ride_test" + APP.suffix)
-        ride = subprocess.run([driver, DISC, "street", "--keys"], capture_output=True,
-                              check=True, text=True, timeout=450).stdout.splitlines()[-1]
+        ride = ride_keys("street", 450)
         pad = self.data / "street.pad"
         subprocess.run([driver, DISC, "street", pad], check=True, capture_output=True, timeout=450)
         enter = ("wait84,down,wait18,cross,wait228,up,wait35,right,wait34,cross,wait180,cross,wait153,"
@@ -1640,16 +1642,13 @@ class GameTest(GameHarness, unittest.TestCase):
         # Drive every round through the game's ordinary controls. Between
         # rounds even the application process goes away. Only the rider
         # file carries the entrants, their paints and the points forward.
-        driver = APP.with_name("tt_ride_test" + APP.suffix)
         enter, resume = self.championship_entry()
-        paints = None
         for n, (track, tick, elapsed, best) in enumerate((
             ("newyork", 26116, 431069, 142901),
             ("apricot", 21028, 346313, 114715),
             ("akasaka", 28049, 463347, 153470)
         ), 1):
-            ride = subprocess.run([driver, DISC, f"tmax{n}", "--keys"], capture_output=True,
-                                  check=True, text=True, timeout=450).stdout.splitlines()[-1]
+            ride = ride_keys(f"tmax{n}", 450)
             keys = (enter if n == 1 else resume) + ",cross,wait9," + ride
             keys += ",wait515,shot:finish,cross,wait154,shot:points,cross,wait303,shot:added"
             if n > 1:
@@ -1673,9 +1672,6 @@ class GameTest(GameHarness, unittest.TestCase):
                         if line.startswith("paint")]
                 self.assertEqual(grid, [f"paint{i} = {i}" for i in range(4)])
                 self.assertNotIn("\nplates = ", card)
-                if paints is not None:
-                    self.assertEqual(grid, paints)
-                paints = grid
         self.assertNotIn("[series]", card)
         self.assertIn("tt_tmax_0300 = 4 0 0 0 1", card)
 
@@ -1941,6 +1937,144 @@ class GameTest(GameHarness, unittest.TestCase):
                             (self.data / "host_scrolled.png").read_bytes())
         self.assertIn("course = tt_laguna", (self.data / "config.ini").read_text())
 
+    def test_optional_sprint_and_broadcast(self):
+        # Use the same folders a player installs. A preset in the library never
+        # changes an ordinary ride, and an installed Lua script starts disabled.
+        examples = ROOT / "engine/gt3r/examples/mods"
+        for name in ("stints_gt4", "tt_sprint", "tv_timing"):
+            copytree(examples / name, self.data / "mods" / name)
+        normal = self.run_game("ordinary", "wait40,start,wait190", "TT ride tt_tsukuba ttsu0020 slots=4",
+                               screen="eventcreator", trace_input=True)
+        self.assertNotIn("TT event Tsukuba Sprint:", normal)
+        self.assertNotIn("Mod event am_x_stints_gt4_cup", normal)
+        self.assertNotIn("Starting Lua overlay", normal)
+
+        # The first HUD draw after the countdown must see the selected grid.
+        # The test profile approves only this script.
+        script = b"""local first = true
+function on_hud(f)
+    assert(not f.online and not f.can_direct and f.total_laps == 2)
+    local grid = f.standings
+    assert(#grid == 4)
+    if first then
+        first = false
+        assert(grid[1].id == 2 and grid[1].driver == "Morgan" and grid[1].ballast_kg == 10)
+        assert(grid[2].id == 3 and grid[2].driver == "Aki")
+        assert(grid[3].id == 1 and grid[3].player and grid[3].position == 3)
+        assert(grid[4].id == 4 and grid[4].driver == "Jules" and grid[4].class == "Open")
+    end
+end
+"""
+        self.approve_grid_check(script)
+        chosen = self.run_game("sprint", "wait40,right,wait24,start,wait520",
+                               "TT event Tsukuba Sprint: tt_tsukuba, 2 laps, 3 opponents",
+                               "TT rules laps=2 standing=1", "Starting Lua overlay 'check_grid'",
+                               screen="eventcreator", trace_input=True)
+        self.assertNotIn("Starting Lua overlay 'tv_timing'", chosen)
+        self.assertNotIn("Overlay check_grid stopped", chosen)
+        self.assertFalse((self.data / "race-results.json").exists())
+
+    def approve_grid_check(self, script):
+        mod = self.data / "mods" / "check_grid"
+        mod.mkdir()
+        (mod / "mod.ini").write_text("[mod]\nname = Grid check\n[extension]\napi = 2\ntype = hud\n")
+        (mod / "main.lua").write_bytes(script)
+        digest = hashlib.sha256(b"hud2:00:" + hashlib.sha256(script).hexdigest().encode()).hexdigest()
+        with (self.data / "config.ini").open("a") as config:
+            config.write(f"\n[overlay.SCUS-97502.check_grid]\napproved = {digest}\n")
+
+    def test_optional_trophy_grid(self):
+        source = ROOT / "engine/gt3r/examples/mods/tt_trophy"
+        copytree(source, self.data / "mods/tt_trophy")
+        self.approve_grid_check(b"""local first = true
+function on_hud(f)
+    assert(not f.online and f.total_laps == 2 and f.time_limit == 0)
+    local grid = f.standings
+    assert(#grid == 6)
+    if first then
+        first = false
+        assert(grid[3].player and grid[3].id == 1)
+        assert(grid[5].id == 5 and grid[5].driver == "Robin" and grid[5].label == grid[1].label)
+        assert(grid[6].id == 6 and grid[6].driver == "Leo" and grid[6].label == grid[2].label)
+        assert(grid[6].ballast_kg == 5 and grid[6].class == "Open")
+        assert(#grid[3].tires == 2)
+    end
+end
+""")
+        log = self.run_game("trophy", "wait40,right,wait24,start,wait580",
+                            "TT event Club Trophy: tt_tsukuba, 2 laps, 5 opponents",
+                            "TT ride tt_tsukuba ttsu0020 slots=6", "Starting Lua overlay 'check_grid'",
+                            screen="eventcreator")
+        self.assertNotIn("Overlay check_grid stopped", log)
+
+    def test_timed_event_suspends_with_the_drawn_grid(self):
+        mod = self.data / "mods/draw"
+        (mod / "events").mkdir(parents=True)
+        (mod / "mod.ini").write_text("[mod]\nname = Draw test\n")
+        (mod / "events/race.ini").write_text(
+            "[event]\ngame = tt\ntitle = Timed field\n[field]\nopponents = ttya0030, ttka0017\n"
+            "[race1]\ncourse = tt_tsukuba\ncars = 5\ngrid = drawn\ntime_limit = 5\n"
+            "start = standing\nplace = 1\ntire_wear = off\ncatch_up = on\n")
+        self.approve_grid_check(b"""function on_hud(f)
+    assert(f.total_laps == 0 and f.time_limit == 300 and #f.standings == 6)
+    for _, bike in ipairs(f.standings) do assert(bike.tires == nil) end
+end
+""")
+        log = self.run_game("host_drawn_save", "wait40,right,wait24,start,wait80,gas=1,wait640,gas=0,wait30," +
+                            self.SUSPEND + "left,cross,wait55", "TT event Timed field: tt_tsukuba, 5 minutes, 5 opponents",
+                            "TT suspended tt_tsukuba", "Starting Lua overlay 'check_grid'", screen="eventcreator")
+        resumed = self.run_game("drawn_resume", self.RESUME + "start,wait50",
+                                "TT resumed tt_tsukuba", "Starting Lua overlay 'check_grid'", screen="hub")
+        self.assertNotIn("Overlay check_grid stopped", log + resumed)
+        entries = r"TT entry race slot=\d bike=\w+ paint=\d+"
+        grid = re.findall(entries, log)
+        self.assertEqual(len(grid), 6)
+        self.assertEqual(grid, re.findall(entries, resumed))
+
+    def test_incompatible_tt_events_leave_the_ordinary_creator_alone(self):
+        mod = self.data / "mods/bad"
+        (mod / "events").mkdir(parents=True)
+        (mod / "mod.ini").write_text("[mod]\nname = Invalid events\n")
+        intro = ("[event]\ngame = tt\ntitle = Invalid\nchampionship = yes\n[field]\nopponents = ttya0030\n"
+                 "[race1]\ncourse = tt_tsukuba\nlaps = 2\n")
+        (mod / "events/stops.ini").write_text(intro + "[race1.rules]\nmandatory_stops = 1\n")
+        (mod / "events/cap.ini").write_text(intro + "cars = 6\n")
+        (mod / "events/changed.ini").write_text(intro + "[race2]\ncourse = tt_laguna\ncars = 2\n")
+        log = self.run_game("incompatible", "wait40,start,wait170", "TT has no refuelling or service stops",
+                            "TT supports up to five opponents", "Keep the championship field size fixed",
+                            "TT ride tt_tsukuba ttsu0020 slots=4", screen="eventcreator")
+        self.assertNotIn("TT event Invalid:", log)
+
+    @unittest.skipUnless(os.environ.get("TTR_GAME_SERIES") == "1", "two complete custom rounds")
+    def test_custom_championship_and_points(self):
+        mod = self.data / "mods/cup"
+        (mod / "events").mkdir(parents=True)
+        (mod / "mod.ini").write_text("[mod]\nname = Trophy\n")
+        (mod / "events/cup.ini").write_text(
+            "[event]\ngame = tt\ntitle = Laguna Trophy\nchampionship = yes\npoints = 21, 13\n"
+            "[entry]\nallowed = honda_ftr223_tri_05\n[field]\nopponents = yamaha_tw225e_05:0\n" +
+            "".join(f"[race{i}]\ncourse = tt_laguna\nlaps = 1\ngrid = listed\nstart = rolling\n"
+                    f"[race{i}.car2]\ndriver = Kate\n" for i in (1, 2)))
+        with (self.data / "config.ini").open("a") as config:
+            config.write("\n[ride]\nmodel = ttho0008\n")
+        (self.data / "gt4r-options.txt").write_text("race_laps = 1\ntire_damage = 2\n")
+        driver = APP.with_name("tt_ride_test" + APP.suffix)
+        ride = subprocess.run([driver, DISC, "duel", "--keys"], capture_output=True,
+                              check=True, text=True, timeout=120).stdout.splitlines()[-1]
+        # The creator releases the rolling field immediately. Start occupies
+        # the first seven simulation frames of the initial throttle input.
+        drive = re.sub(r"wait(\d+),", lambda m: f"start,wait{int(m[1])-7},", ride, count=1)
+        keys = ("wait40,right,wait24," + drive + ",wait565,cross,wait154,cross,wait400,start,wait340," +
+                drive + ",wait515,cross,wait154,cross,wait303,cross,wait225,cross,wait245,cross,wait236,"
+                "start,wait300,shot:host_standings,start,wait60")
+        log = self.run_game("host_trophy", keys, "TT event round 1/2 complete, player points=13 place=2",
+                            "TT event round 2/2 complete, player points=26 place=2",
+                            "TT series points phase=3 row=0 slot=1 before=21 add=21 total=42",
+                            "TT series points phase=3 row=1 slot=0 before=13 add=13 total=26",
+                            screen="eventcreator")
+        self.assertEqual(log.count("TT playback tt_laguna ttho0008 slots=2"), 2)
+        self.assertFalse(list(self.data.rglob("*.ttr")))
+
     def test_landscape_course_picker(self):
         from unittest.mock import patch
         with patch.dict(os.environ, GT4R_WINDOW="1280x720", GT4R_TOUCH="0"):
@@ -1976,6 +2110,18 @@ class GameTest(GameHarness, unittest.TestCase):
         choose("missing", 1, "tt_laguna")
         self.run_game("bad_bike", "wait180", "TT ride tt_laguna ttsu0020 slots=4", "paint=0",
                       screen="race", trace_input=True)
+
+    def test_launcher_catalog(self):
+        recipes = self.data / "mods" / "club" / "courses"
+        recipes.mkdir(parents=True)
+        (recipes / "club_ring.ini").write_text("[course]\nname = Club Ring\nbase = tt_tsukuba\n")
+        # Quick race, Bike database and Home share one catalog. Turning a mod off replaces it.
+        log = self.run_game("host_pages", "wait40,down,wait9,cross,wait60,triangle,wait12," + "down,wait9," * 3 +
+                            "cross,wait60,triangle,wait12,right,wait9,up,wait9,up,wait9,shot:host_home,cross,wait40," +
+                            "down,wait9," * 4 + "cross,wait20,shot:host_mod,cross,wait20,triangle,wait12,triangle,wait12,"
+                            "left,wait9,up,wait9,cross,wait60,shot:host_quick,triangle,wait12,cross,wait60", screen="hub")
+        self.assertEqual(re.findall(r"TT catalog (\w+) bikes=(\d+) tracks=(\d+)", log),
+                         [("US", "132", "43"), ("US", "132", "42")])
 
     # The end of the Revisited pause list is always Suspend, Exit.
     # Only the rows above them depend on course and controller features.
@@ -2289,9 +2435,7 @@ class GameTest(GameHarness, unittest.TestCase):
         (self.data / "gt4r-options.txt").write_text(
             'race_laps = 1\ntire_damage = 2\npenalty_type = "SPEED_LIMITATION"\n'
             'race_display_config = 1\nrace_display_lap = 0\nrace_display_suggested_gear = 0\n')
-        driver = APP.with_name("tt_ride_test" + APP.suffix)
-        ride = subprocess.run([driver, DISC, "duel", "--keys"], capture_output=True,
-                              check=True, text=True, timeout=120).stdout.splitlines()[-1]
+        ride = ride_keys("duel", 120)
         start = self.laguna_start().replace("wait55,cross", "wait54,shot:helmet,cross", 1)
         keys = (start + "wait9," + ride +
                 ",wait565,shot:result,cross,wait305,shot:movie,up,wait121,shot:opponent,"
@@ -2345,9 +2489,7 @@ class GameTest(GameHarness, unittest.TestCase):
 
     def test_battle_finish(self):
         (self.data / "gt4r-options.txt").write_text("split_race_laps = 1\n")
-        driver = APP.with_name("tt_ride_test" + APP.suffix)
-        ride = subprocess.run([driver, DISC, "battle", "--keys"], capture_output=True,
-                              check=True, text=True, timeout=90).stdout.splitlines()[-1]
+        ride = ride_keys("battle")
         # Exit on the result page with player two still on course. Exit
         # from the replay must give control back to course selection.
         log = self.run_game("returned", self.two_riders() + "wait592," + ride +
@@ -2494,6 +2636,22 @@ class GameTest(GameHarness, unittest.TestCase):
                       "TT setup slot=0 tires=1/1 grid=0 power=2 weight=-1 speed=0 form=2 bike_kg=117 mass=187.810",
                       "TT controls slot=0 separate=0 auto_tuck=1 rumble=1 manual=1", trace_input=True)
 
+    def test_quick_page_keeps_course(self):
+        # Give up twice in one visit, leave the quick page and choose the
+        # same race again. Only the two visits load the course and bikes.
+        give_up = ("cross,gas=1,wait60,gas=0,start,wait78,down,wait20,cross,"
+                   "wait215,shot:{},")
+        visit = self.laguna_start().removesuffix("cross,")
+        log = self.run_game("kept", visit + give_up.format("first") + give_up.format("second") +
+                            "triangle,wait200,shot:courses,cross,wait100,cross,wait110,cross,wait45,"
+                            "cross,wait55,cross,wait55,cross,wait160,shot:reopened",
+                            "TT command COMMAND_EXIT")
+        rides = re.findall(r"Course tt_laguna: \d+ scenery|TT riders loaded=\d+ kept=\d+", log)
+        load, keep = [rides[0], "TT riders loaded=2 kept=0"], ["TT riders loaded=0 kept=2"]
+        self.assertIn("scenery", rides[0])
+        self.assertEqual(rides, load + keep + keep + load)
+        self.assertEqual((self.data / "first.png").read_bytes(), (self.data / "second.png").read_bytes())
+
     def test_promoted_ghost(self):
         saved = self.stage_replay("promoted.ttrp")
         data = saved.read_bytes()
@@ -2532,9 +2690,7 @@ class GameTest(GameHarness, unittest.TestCase):
 
     def test_trial_ghost(self):
         self.use_default_rider()
-        driver = APP.with_name("tt_ride_test" + APP.suffix)
-        ride = subprocess.run([driver, DISC, "trial", "--keys"], capture_output=True,
-                              check=True, text=True, timeout=120).stdout.splitlines()[-1]
+        ride = ride_keys("trial", 120)
         quick = ("wait64,cross,wait60,right,wait24,right,wait32,cross,wait90,cross,wait100,"
                  "cross,wait110,shot:model,cross,wait45,cross,wait55,cross,wait55,cross,wait160,")
         save = (",shot:ghost,start,wait100,shot:pause,down,wait18,cross,wait420,shot:check,"
@@ -2683,6 +2839,85 @@ class RegionalGameTest(GameHarness, unittest.TestCase):
                               "TT focus arcade TTArcadeProject::TopRoot", "mpeg/tt_pal/start_game.pss",
                               "25.00 pictures a second", language=code)
 
+    @unittest.skipUnless(EU_DISC, "set TTR_DISC_EU for the European menus")
+    def test_launcher_language(self):
+        self.disc = EU_DISC
+        # Open Quick race in English, choose French in the game, then return to the launcher.
+        log = self.run_game("host_language", "wait40,down,wait9,cross,wait60,triangle,wait12,up,wait9,cross,wait32,"
+                            "start,wait250,down,wait40,cross,wait180,type:l,wait48,enter,wait70,cross,wait112,cross,wait96,"
+                            "cross,wait96,cross,wait355,triangle,wait120,select,wait60,down,wait9,cross,wait60,shot:host_quick",
+                            screen="hub", language="GB")
+        self.assertEqual(re.findall(r"TT (catalog|language) (\w+)", log), [("catalog", "GB"), ("language", "FR")])
+
+    def test_launcher_disc(self):
+        discs = [(image, serial) for image, serial, _ in (*REGIONAL_DISCS, (DISC, "SCUS-97502", "us")) if image]
+        if len(discs) < 2:
+            self.skipTest("Set disc images for two regions")
+        with (self.data / "config.ini").open("a") as config:
+            config.write("[game]\nstart = hub\n")
+        for image, _ in reversed(discs):
+            self.disc = image
+            self.run_game("host_disc", "wait20", screen="hub")
+        # The current disc leads the library. The oldest one is last.
+        switch = "up,wait9,cross,wait30," + "down,wait9," * len(discs) + "cross,wait60,"
+        log = self.run_game("host_switched", "wait40," + switch * len(discs) + "wait9", screen="hub")
+        languages = {"SCUS-97502": "US", "SCES-53372": "GB", "SCPS-15105": "JP"}
+        order = [discs[0], *reversed(discs)]
+        self.assertEqual(re.findall(r"TT catalog (\w+)", log), [languages[serial] for _, serial in order])
+
+    @unittest.skipUnless(EU_DISC, "set TTR_DISC_EU for the European menus")
+    def test_pal_boot_language(self):
+        self.disc = EU_DISC
+        root = self.data / "tt" / "SCES-53372"
+        options = root / "gt4r-options.txt"
+        boot = "wait32,start,wait250"
+        chooser = "TTBootProject::LanguageRoot"
+        entry = "TTBootProject::EntryRoot::Keyboard"
+
+        # Pick French, then quit before creating a rider.
+        self.run_game("choose", boot + ",down,wait40,cross,wait270",
+                      chooser + "::VBox::GB", "TT language FR", entry, screen=None, language="GB")
+        self.assertIn('language = "FR"', options.read_text())
+
+        # A saved language is independent of a rider slot and takes precedence
+        # over the initial language hint. No input confirms the language here.
+        log = self.run_game("create", boot + ",wait90,type:l,wait48,enter,wait70,cross,wait112,"
+                            "cross,wait96,cross,wait96,cross,wait355",
+                            "region=uk language=FR", entry, "Menu movie mpeg/tt_pal/opening.pss",
+                            screen=None, language="IT")
+        self.assertNotIn(chooser, log)
+        rider = root / "riders" / "rider-1.ttr"
+        saved = rider.read_bytes()
+        log = self.run_game("resume", "wait36,start,wait410,start,wait177",
+                            "region=uk language=FR", "TT focus arcade TTArcadeProject::TopRoot",
+                            screen=None)
+        self.assertNotIn(chooser, log)
+        self.assertNotIn(entry, log)
+        self.assertEqual(rider.read_bytes(), saved)
+
+    @unittest.skipUnless(EU_DISC, "set TTR_DISC_EU for the European menus")
+    def test_pal_boot_language_fallback(self):
+        self.disc = EU_DISC
+        options = self.data / "tt" / "SCES-53372" / "gt4r-options.txt"
+        options.parent.mkdir(parents=True)
+        for contents in ('default_language = "GB"', 'language = "JP"'):
+            with self.subTest(contents=contents):
+                options.write_text(contents + "\n")
+                self.run_game("fallback", "wait32,start,wait250", "TTBootProject::LanguageRoot::VBox::GB",
+                              screen=None, language="GB")
+        # An explicit English choice still counts, even with custom units.
+        options.write_text('language = "GB"\nunit_velocity = "KMPH"\n')
+        log = self.run_game("english", "wait32,start,wait250", "region=uk language=GB",
+                            "TTBootProject::EntryRoot::Keyboard", screen=None, language="DE")
+        self.assertNotIn("TTBootProject::LanguageRoot", log)
+        self.assertIn('unit_velocity = "KMPH"', options.read_text())
+
+        # Options has its own LanguageRoot and must remain accessible.
+        keys = ("wait78," + "down,wait24," * 4 + "cross,wait192,down,wait24,down,wait24,right,wait28,"
+                "cross,wait168,cross,wait32,down,wait28,cross,wait32,down,wait24,cross,wait160")
+        self.run_game("change", keys, "TTOptionProject::LanguageRoot", "TT language FR")
+        self.assertIn('language = "FR"', options.read_text())
+
     def test_international_endings(self):
         for image, serial, movies, first_award in ((EU_DISC, "SCES-53372", "tt_pal", 187),
                                                    (JP_DISC, "SCPS-15105", "tt", 177)):
@@ -2798,6 +3033,7 @@ class RiderFixtureTest(unittest.TestCase):
             self.card.write_text("days = 1\nuslt10001 = 1 3 28066 28066 1\n")
             (self.data / "replays").mkdir()
             (self.data / "replays/first.ttrp").write_bytes(b"ride")
+            return "Sound: count_d at 1.0000\n" * 3 + "Sound: count_s at 1.0000\nTT test board\n"
 
     def setUp(self):
         self.Stub.launches = 0

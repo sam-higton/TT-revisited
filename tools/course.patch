@@ -106,7 +106,7 @@
  float lens_at(float width, float distance) { return 2 * std::atan(width / (2 * std::max(distance, 0.1f))) * kDegrees; }
 
 -// Which camera (0x376638's tables 0x6210B8, 0x6210E0, 0x621108 by the shot's length): nine shares, the last
-+// Which camera (0x376638's tables 0x6210B8, 0x6210E0, 0x621108, 0x621130 by the shot's length and the car): nine shares, the last
++// Which camera (the configured tables of a short, a middling and a long shot): nine shares, the last
  // the rest: 0 on board, 1 .. 3 round the car, 4 .. 6 a fixed camera beside the road, 7 from above, 8 a roadside point. The disc's program
  // holds them; these are the ways through them.
  enum Way { kOnBoard = 0, kRound0 = 1, kRound2 = 3, kFix0 = 4, kFix2 = 6, kHeli = 7, kPoint = 8 };
@@ -151,7 +151,7 @@
      const auto it = std::upper_bound(at.begin(), at.end(), a);
      return it != at.end() && *it <= b;
  }
-@@ -155,27 +157,19 @@ bool DiveDirector::step(const World& w, bool cut, float length, ViewPose& out) {
+@@ -155,27 +157,18 @@ bool DiveDirector::step(const World& w, bool cut, float length, ViewPose& out) {
      ++since_car_, ++frames_;
      cut_ = false;
      if (w.cars == 0) return false;
@@ -181,11 +181,10 @@
      color(cut);
 -    if (pit_view_ != PitView::None) return false;
 +    if (cut || w.requested || kind_ == Kind::None) {
-+        if (begin_shot(w, length)) {
-+            cut_ = true, frames_ = 0, first_ = true;
-+            // One cut of ten lets the picture trail (0x376C98).
-+            trail_ = r_.next() < 0.1f ? r_.next() * 0.5f + 0.5f : 0.0f;
-+        }
++        begin_shot(w, length);
++        cut_ = true, frames_ = 0, first_ = true;
++        // One cut of ten lets the picture trail (0x376C98).
++        trail_ = r_.next() < 0.1f ? r_.next() * 0.5f + 0.5f : 0.0f;
 +    }
      bool ok = false;
      out.haze = false, out.depth_of_field = false, out.f_number = 8, out.focus = 100, out.body_hidden = false;
@@ -262,13 +261,14 @@
          const float a = roll_.at(std::clamp(float(frames_) / (length_ * 60), 0.0f, 1.0f)) / kDegrees, cs = std::cos(a), sn = std::sin(a);
 --- a/race_flow.h
 +++ b/race_flow.h
-@@ -253,6 +253,9 @@ public:
+@@ -253,6 +253,10 @@ public:
      void finished(const RaceFlow& flow, std::span<const size_t> cars);
      // While the page is up: the running cars' rows from the race's order now.
      void follow(const RaceFlow& flow);
 +    // The motorcycle conductor owns its own timing and ordering.
 +    void finish_at(size_t row, size_t car, s64 ms, int laps_done);
 +    void follow(std::span<const size_t> order);
++    void reset_finishes() { begin(rows_.size(), player_, words_, time_limit_); }
      // The page's question for a row: changed since it last asked (the mark is taken).
      // Every row as changed: the results movie reads them all again (the points pages of a championship).
      void touch();

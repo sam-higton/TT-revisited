@@ -113,14 +113,14 @@ public:
         }
     }
 
-    void render(App&, Ui& ui) override {
+    void render(App& app, Ui& ui) override {
         const auto index = catalog.source();
         if (index && (index != shown || paint[*index] != shown_paint)) {
             shown = index;
             shown_paint = paint[*index];
             show(*index);
         }
-        catalog.draw(ui, sheet);
+        catalog.draw(ui, sheet, &app.overlays);
         finishes.draw(ui);
     }
 };

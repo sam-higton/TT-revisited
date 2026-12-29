@@ -28,6 +28,16 @@ def free_port():
         return udp.getsockname()[1]
 
 
+def stop_process(proc):
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
 @unittest.skipUnless(os.environ.get("TTR_GAME_UI") == "1" and DISC,
                      "set TTR_GAME_UI=1 and TTR_DISC for the native UI")
 class OnlineGameTest(unittest.TestCase):
@@ -42,17 +52,13 @@ class OnlineGameTest(unittest.TestCase):
         with (folder / "client.log").open("wb") as log:
             proc = subprocess.Popen(args, cwd=ROOT, env={**os.environ, **env},
                                     stdout=log, stderr=subprocess.STDOUT)
-
-        def stop():
-            if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
-        self.addCleanup(stop)
+        self.addCleanup(stop_process, proc)
         return proc, folder
+
+    def start_relay(self):
+        self.server = f"127.0.0.1:{self.port}"
+        relay = self.spawn(self.folder, [RELAY, "--port", str(self.port)])
+        self.wait_for(relay, "listening on UDP")
 
     def client(self, name, args, keys, end, *, disc=DISC, language="", address="", course="tt_tsukuba"):
         folder = self.folder / name
@@ -188,9 +194,7 @@ class OnlineGameTest(unittest.TestCase):
 
     @unittest.skipUnless(RELAY, "set TTR_RELAY to the gt3r-relay executable")
     def test_join_link(self):
-        self.server = f"127.0.0.1:{self.port}"
-        relay = self.spawn(self.folder, [RELAY, "--port", str(self.port)])
-        self.wait_for(relay, "listening on UDP")
+        self.start_relay()
         host = self.client("Host", ["--host"], "wait1200", 1200)
         code = self.wait_for(host, r"Session code: ([0-9A-Z-]+)")[1]
         url = f"ttr://join/{code}?server=127.0.0.1%3A{self.port}"
@@ -199,9 +203,7 @@ class OnlineGameTest(unittest.TestCase):
 
     @unittest.skipUnless(RELAY, "set TTR_RELAY to the gt3r-relay executable")
     def test_running_join_link(self):
-        self.server = f"127.0.0.1:{self.port}"
-        relay = self.spawn(self.folder, [RELAY, "--port", str(self.port)])
-        self.wait_for(relay, "listening on UDP")
+        self.start_relay()
         host = self.client("Host", ["--host"], "wait3600", 3600)
         code = self.wait_for(host, r"Session code: ([0-9A-Z-]+)")[1]
         url = f"ttr://join/{code}?server={self.server}"
@@ -219,9 +221,7 @@ class OnlineGameTest(unittest.TestCase):
 
     @unittest.skipUnless(RELAY, "set TTR_RELAY to the gt3r-relay executable")
     def test_copy_invite(self):
-        self.server = f"127.0.0.1:{self.port}"
-        relay = self.spawn(self.folder, [RELAY, "--port", str(self.port)])
-        self.wait_for(relay, "listening on UDP")
+        self.start_relay()
         # Scripted clients trace the clipboard request without modifying it.
         copy = "wait180,select,wait20,circle,wait1100"
         host = self.client("Host", ["--host"], copy, 2400)
@@ -243,9 +243,7 @@ class OnlineGameTest(unittest.TestCase):
 
     @unittest.skipUnless(RELAY, "set TTR_RELAY to the gt3r-relay executable")
     def test_session_code(self):
-        self.server = f"127.0.0.1:{self.port}"
-        relay = self.spawn(self.folder, [RELAY, "--port", str(self.port)])
-        self.wait_for(relay, "listening on UDP")
+        self.start_relay()
         host = self.client("Host", ["--host"],
                            "waitready,wait20,start,cross,wait350,start,select,up,cross,wait10,left,cross,wait110,quit",
                            2400)

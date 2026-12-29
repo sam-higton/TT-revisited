@@ -74,7 +74,7 @@ void helpers() {
     check(bounded_acos(f(1), f(2), f(1)).bits == 0x3fc90fda, "3AD8E0: (c - a) / b = 0 gives 3FC90FDA");
     check(near(bounded_acos(f(0.25f), f(0.5f), f(0.5f)), std::acos(0.5), 2e-7), "3AD8E0: acos of (c - a) / b");
     const F one = bounded_acos(f(0), f(1), f(1));
-    check(!(one < F{}) && one.value() < 1e-6, "3AD8E0: t = 1 is not clipped and stays a hair above zero");
+    check(one.bits == 0x34000000, "3AD8E0: t = 1 is not clipped and stays 2^-23 above zero");
 
     using tt::fall::leg_triangle;
     const auto t = leg_triangle(f(3), f(4), f(5));

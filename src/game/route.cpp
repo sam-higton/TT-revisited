@@ -201,8 +201,8 @@ std::optional<Ride> RaceProjects::lesson_movie(bool background) {
 void RaceProjects::present() {
     // 114738 starts recorder mode 2 before running quick-license.
     if(!track) {
-        if(auto movie=lesson_movie(true))track=ride(host,std::move(*movie));
-        else track=ride(host,offer);
+        if(auto movie=lesson_movie(true))track=ride(host,std::move(*movie),parts);
+        else track=ride(host,offer,parts);
     }
     runtime.game().next_sequence.clear();
     start(quick_page);
@@ -223,8 +223,8 @@ void RaceProjects::return_to_parent(bool retire) {
     if(g.quick_work)g.quick_work->take_command();
     playing=false;
     track.reset();
+    *parts={};
     quick_page.clear();
-    done_with_race();
     g.during_quick_menu=false;
     g.last_sequence=request.sequence;
     g.next_sequence.clear();
@@ -238,7 +238,6 @@ void RaceProjects::command() {
     auto& w=menu::quick_work(g);
     if(playing) {
         replay_flags();
-        completed();
         refresh_best();
         if(quick_page.empty())return return_to_parent();
         playing=false;
@@ -394,7 +393,7 @@ void RaceProjects::prepare(menu::RaceRequest q) {
     grid();
     if(quick_page.empty()) {
         playing=true;
-        push(ride(host,offer));
+        push(ride(host,offer,parts));
     } else present();
 }
 

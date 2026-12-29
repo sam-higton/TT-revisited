@@ -60,8 +60,9 @@ class Human {
     bool on_stage=false;
     render::Mat4 bone(int node) const;
     render::Vec3 origin{};
-    bool dirty=true;
-    void pose();
+    // A cockpit view casts its rider's shadow without drawing the suit.
+    struct {bool suit=true,shadow=true;} dirty;
+    void pose(bool shadow);
 public:
     Human(render::GpuContext&,gt3r::Vfs&,const Outfit&,int lod,bool menu=false,gt3r::u32 color=0);
     void update(const std::map<std::string,render::Mat4>& nodes);

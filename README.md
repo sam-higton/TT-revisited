@@ -18,7 +18,7 @@ You don't need an emulator or a PS2 BIOS.
 1. [Choose a package for your device](https://github.com/matt-pulsipher/TT-revisited/releases)
    and open **TT Revisited**.
 2. Select your ISO or CHD. Extract the disc image first if it's in a ZIP. Create a rider
-   and set your height. The European disc also asks you to choose a language.
+   and set your height. The European disc asks for a language on first launch.
 3. For a first lap, press **Select** or tap **TTR menu** on the title screen, then choose
    **Quick race**. Pick a bike and circuit, set your laps and opponents, and choose **Ride**.
    For a career, go to **Tourist Trophy Mode → License School → Novice**.

@@ -14,7 +14,7 @@ class Title final:public RaceProjects {
 
     // Share Select's exact eligibility. In particular Triangle belongs to
     // the name keyboard and a nested confirmation must keep the whole tap.
-    bool menu_available() {
+    bool menu_available() const {
         if(!page_accepts_input() || runtime.open_pages().size()!=1 || !runtime.project())return false;
         const auto& page=runtime.open_pages().front()->name;
         const auto& project=runtime.project()->name();
@@ -24,9 +24,7 @@ class Title final:public RaceProjects {
     // An invitation can leave the title, never an active rider, a dialog,
     // a name being entered, or a save in progress.
     bool update_prompts() const override {
-        return !new_from_library && (!advertise || !advertise->active()) && page_accepts_input() &&
-               runtime.project() && runtime.project()->name()=="arcade" && runtime.open_pages().size()==1 &&
-               runtime.open_pages().front()->name=="TopRoot";
+        return !new_from_library && (!advertise || !advertise->active()) && menu_available();
     }
     bool key(menu::Key key)override {
         if(key!=menu::Key::Select || !menu_available())return false;

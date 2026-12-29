@@ -52,6 +52,7 @@ struct Rules {
     std::string course = "tt_tsukuba";
     int laps = 2, boost = 0, wear = 0, category = 0, power = 0;
     u16 ghost_ms = 150, tires = 31;
+    net::HudPolicy hud_overlays = net::HudPolicy::Off;
     bool garage = true, tuning = true, strict = false;
     std::vector<Opponent> cpu;
     int before = 0; // CPU bikes on the grid ahead of the humans

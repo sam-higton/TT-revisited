@@ -25,7 +25,7 @@ class FitTest(unittest.TestCase):
         subprocess.run([BUILD / ("tt_rig_test" + SUFFIX)], check=True, timeout=10)
 
     def test_fall_components(self):
-        for name in ("fall", "rider_launch", "rider_contacts", "rider_joints",
+        for name in ("fall", "recovery", "rider_launch", "rider_contacts", "rider_joints",
                      "rider_constraints", "rider_writeback", "rider_walls",
                      "rider_velocity", "rider_clip", "rider_grips", "rider_shift",
                      "rider_stride", "rider_feet", "rider_lean", "rider_gaze",
@@ -102,6 +102,10 @@ class FitTest(unittest.TestCase):
                 self.assertEqual(int(result[key + "missed_before"]), misses)
                 self.assertEqual(int(result[key + "different_weights"]), different)
                 self.assertEqual(int(result[key + "bound_and_moved"]), bound)
+        # The game draws in the host's floats. A micrometer is far below a pixel.
+        self.assertEqual(result["drawn.sets"], "202")
+        self.assertEqual(result["drawn.normals_match"], "202")
+        self.assertLess(float(result["drawn.position.max_mm"]), 0.002)
         # A solver that just snaps every hand to the target would fail these controls.
         self.assertEqual(result["pitch0.straight.within_1mm"], "8")
         self.assertEqual(result["pitch30.straight.within_1mm"], "109")

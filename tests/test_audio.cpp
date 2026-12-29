@@ -194,8 +194,6 @@ void director_checks(gt3r::Vfs& vfs,const std::string& path,const std::string& r
     check(music.markers.at.empty() && music.now==0 && !music.tick(clock),"Changing track");
 }
 
-// Run the TT startup script, then capture the same stream requests as
-// AppSound. No platform audio device is needed for the stream selection.
 // Leave the engine players and the music silent. Only a course
 // effect can account for the signal on either side of the mixer.
 void course_audio(const gt3r::Volume& vol,gt3r::Vfs& vfs,const std::shared_ptr<audio::SoundLibrary>& lib) {

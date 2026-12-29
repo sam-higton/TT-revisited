@@ -308,7 +308,7 @@ void ProjectScreen::update(App&,double dt) {
             for(auto [button,k]:menu_button_keys())
                 if(!typing && m.pressed(button) && page.allows(k) && !key(k))runtime.key(k);
             if(p.typing_on_)p.typing_.step(runtime);
-            if(!blocked)menu_pointer_frame(host,runtime,boxes,drag,x,scale,page_top*scale);
+            if(!blocked)menu_pointer_actions(host.pointer(),runtime,boxes,drag,x,scale,nullptr,page_top*scale);
             p.tiles.take_accept(runtime);
             const auto tile=p.tiles.take_wanted();
             if(tile!=OptionsTiles::Tile::None)return p.open_setting(tile==OptionsTiles::Tile::Screen);

@@ -22,11 +22,30 @@ skip the platform builds.
 Linux, Windows and macOS build the app and test tools and run both
 [suites without a disc](#tests-without-a-disc). Android uploads a debug APK
 for arm64-v8a and adds x86_64 outside pull requests. The unsigned iOS check
-uses Ninja and also builds with Xcode outside pull requests.
+uses Ninja and also builds with Xcode outside pull requests. Pull requests
+skip macOS and iOS, which run on `master` (GitHub's hosted Mac runners are
+few).
 
 Use **Actions → build → Run workflow** to check all platforms or pick one.
 The macOS option includes iOS. For packages and signed builds, see
 [Releasing](RELEASING.md).
+## Sharing a machine
+
+After configuring a checkout, use the engine's Python 3 helper on macOS or
+Linux to coordinate concurrent builds and tests across worktrees. Set
+`TTR_DISC` as below before running the smoke tests.
+
+```sh
+python3 engine/gt3r/tools/with_jobs.py cmake --build build --target ttr tt_ride_test -j @jobs
+TTR_GAME_UI=1 python3 engine/gt3r/tools/with_jobs.py python3 tests/test_game.py smoke -v
+```
+
+The helper replaces `@jobs` with the available worker count and waits when
+all slots are in use. A serial command without the placeholder takes one
+slot. Only wrapped commands participate. Use the same `REVISITED_JOBS` in
+all shells to override the CPU and RAM estimate, or put `--max-jobs 4`
+before a command to limit just that run. Each checkout keeps its own build
+directory. See the [worker pool details](../engine/gt3r/docs/dev/TESTING.md#sharing-a-machine).
 
 ## Desktop smoke tests
 

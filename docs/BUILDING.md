@@ -27,6 +27,10 @@ can reuse unchanged objects from TT and both engines. Every checkout keeps
 its own build directory and generated overlays. Fetching sources, applying
 overlays and linking still run locally.
 
+With caching on, the engine builds the fetched SDL and glslang without
+precompiled headers, because those block reuse of their objects. This makes
+the first build slower. Builds without the option keep them.
+
 Repeat just the build command after a source edit. If an existing build
 uses another generator, keep that generator. To disable the option on a
 configured tree, run `./tools/configure.sh -DTTR_CCACHE=OFF`.

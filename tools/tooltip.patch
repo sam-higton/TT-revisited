@@ -45,10 +45,11 @@
      // Whether the music stream the scripts started still plays (MSound.isPlayingStream 0x23EA18, sound.stream.isPlaying
      // 0x2C3700: the stream's state through 0x2C3DF0); none: never.
      std::function<bool()> stream_playing;
-@@ -455,6 +465,7 @@ private:
+@@ -455,6 +465,8 @@ private:
      std::vector<SoundCall> sounds_;
      u64 frame_ = 0, last_input_frame_ = 0, motion_frame_ = 0;
      bool key_repeated_ = false;
++    bool saved_boot_language_ = false;
 +    std::optional<std::shared_ptr<LiveWidget>> cursor_aim_; // empty uses focus, explicit nil holds the previous aim
      std::weak_ptr<LiveWidget> focus_seen_; // the top page's focus in the last picture (the focus events)
      std::weak_ptr<LiveWidget> entered_; // the widget the cursor last went into (its onEnter)

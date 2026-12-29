@@ -29,10 +29,8 @@ OnlineBikes::OnlineBikes(App& app, const Catalog& db, const online::Lobby& lobby
     // Work from a copy of the active sheet. Online edits and results must
     // never change the save, the odometer or the TT Mode selection.
     try {
-        tour::Saves saves(app_.games_dir(), db_.events);
-        for (const auto& slot : saves.list()) if (slot.active && slot.good) {
-            const auto profile = saves.load(slot.file);
-            for (const auto& [label, bikes] : profile.garage) for (const auto& [paint, owned] : bikes) {
+        if (const auto profile = tour::Saves(app_.games_dir(), db_.events).active_rider()) {
+            for (const auto& [label, bikes] : profile->garage) for (const auto& [paint, owned] : bikes) {
                 try {
                     auto c = bikes_.at(db_.bike(label));
                     Choice b;
@@ -49,7 +47,6 @@ OnlineBikes::OnlineBikes(App& app, const Catalog& db, const online::Lobby& lobby
                     LOG_WARN("Online garage: %s", e.what());
                 }
             }
-            break;
         }
     } catch (const std::exception& e) {
         LOG_WARN("Online garage: %s", e.what());

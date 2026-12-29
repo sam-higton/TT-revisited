@@ -17,7 +17,7 @@ class Results {
         std::string name,time;
     };
     std::vector<Row> rows;
-    std::vector<int> before;
+    std::vector<int> before,points_by_place;
     std::vector<size_t> previous_order,total_order;
     gt4r::race::ResultBoard board;
     std::shared_ptr<const Movie> movie;

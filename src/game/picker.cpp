@@ -42,9 +42,11 @@ std::shared_ptr<CarCatalog> CarCatalog::of(App& app) {
                 colors[slot] = {words ? words->at(rd32(row, 12)) : std::string(), {row[36], row[37], row[38]}};
             }
         }
-        for (size_t i = 0; i < colors.size(); ++i)
+        for (size_t i = 0; i < colors.size(); ++i) {
+            colors[i].pick = int(i);
             if (colors[i].name.empty() || !can_show(colors[i].name))
                 colors[i].name = colors.size() == 1 ? "Factory" : "Color " + std::to_string(i + 1);
+        }
     }
     return c;
 }
@@ -64,6 +66,14 @@ const std::vector<CarCatalog::Paint>& CarCatalog::paints(const std::string& labe
     static const std::vector<Paint> one{{"Factory", {}}};
     const auto* bike = find(label);
     return bike ? paints_.at(size_t(bike - cars_.data())) : one;
+}
+
+// TT lists every factory color in variation order. There are no hidden
+// finishes between the picker positions and the bike's paint numbers.
+int CarCatalog::pick(const std::string&, int place) { return place; }
+
+int CarCatalog::place(const std::string& label, int pick) {
+    return pick >= 0 && size_t(pick) < paints(label).size() ? pick : -1;
 }
 
 namespace {

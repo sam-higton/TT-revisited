@@ -40,9 +40,36 @@
      // The colors its texture sets animate (signs, lights, the start signal: docs/formats/course.md "Color animations"): a
      // run's start, `countdown` the seconds of its start's hold; a step of the race, the hold's too.
      void restart_colors(float countdown);
+@@ -144,6 +144,10 @@
+     };
+     AnimationState animation_state() const;
+     void set_animation_state(const AnimationState& s);
++
++    // TT keeps the course between two rides of a visit. Undoes what a ride changes: the animations and colors go back to
++    // their start (their pictures with the next upload_animations), no model is shaped, no cones are moved, no line is loaded.
++    void begin_again();
+ 
+     // The road reflection's sets (slots 9 and 13 with their lists 10 and 14) as a course file in
+     // the shared engine's layout, for its own reflection pass; empty when the course has neither slot 9 nor slot 50
 --- a/course_scene.cpp
 +++ b/course_scene.cpp
-@@ -434,11 +434,11 @@
+@@ -423,6 +423,15 @@
+     animated_.pose_dirty = true, animated_.fast_cache.valid = false;
+     animated_sky_.pose_dirty = true, animated_sky_.fast_cache.valid = false;
+ }
++void CourseScene::begin_again() {
++    restart_animations();
++    restart_colors(0);
++    for (AnimatedSet* a : {&animated_, &animated_sky_}) {
++        a->made.assign(a->made.size(), 0), a->frame_used.assign(a->frame_used.size(), 0);
++        a->all = false, a->prune_counter = 0;
++    }
++    gadget_bodies_ = nullptr, line_ = nullptr, line_shown_ = false;
++}
+ void CourseScene::animate(float seconds, std::span<const CarState> cars) { animated_.models.tick(seconds, cars), animated_sky_.models.tick(seconds, cars); }
+ void CourseScene::restart_colors(float countdown) { clut_animations_.restart(countdown); }
+ void CourseScene::animate_colors(float seconds) { clut_animations_.animate(seconds); }
+@@ -434,11 +443,11 @@
      animated_.pose_dirty = true, animated_.fast_cache.valid = false;
      animated_sky_.pose_dirty = true, animated_sky_.fast_cache.valid = false;
  }

@@ -92,6 +92,10 @@ are resolved on each player's machine.
   with **Use course**. Set laps, boost, tire wear and strict judgment.
   **Ghost bikes** sets the maximum round trip to the host for bike contact.
   A stalled connection also temporarily disables contact.
+- **Race display mods** — Choose before guests ready up. **Off** (the default) keeps them off for everyone.
+  **Player only** allows local instruments and lap timing. **Full** adds opponent data for radar and timing towers.
+  Everyone sees the rule. Each rider must still turn on their own [display mods](GAME.md#race-display-mods).
+  Camera direction, results export and offline event presets stay disabled online.
 - **Bike rules** — Limit the field to street or racing bikes, set a power
   ceiling in PS, or restrict garage entries, tuning and tire compounds.
   With tuning off, allowed tire compounds can still be changed. The lobby
@@ -203,7 +207,9 @@ The [network test](../tests/test_online.cpp) runs independent sessions on
 loopback and exercises the bundled relay with direct connections disabled.
 It checks release matching by address and code, grid placement, bike
 setup limits, readiness, course changes, six players, a seventh join, delayed and lost
-packets, disconnections, retirement, a full lap and rematches.
+packets, disconnections, retirement, a full lap and rematches. It also
+checks that the results a guest reuses while correcting its prediction match
+a full simulation, and that spoiled ones never reach a confirmed step.
 
 ```sh
 ./tools/configure.sh

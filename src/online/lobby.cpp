@@ -164,7 +164,7 @@ void Lobby::validate(const Rules& r) const {
           "This course is unavailable");
     check(r.laps >= 1 && r.laps <= 99 && r.boost >= 0 && r.boost <= 2 && r.wear >= 0 && r.wear <= 2 &&
           r.category >= 0 && r.category <= 2 && r.tires && r.tires <= 31 && r.power >= 0 && r.power <= 500 &&
-          r.ghost_ms <= 1000, "Invalid race rules");
+          r.ghost_ms <= 1000 && r.hud_overlays <= net::HudPolicy::Full, "Invalid race rules");
     check(r.cpu.size() <= kRiders - 2 && r.before >= 0 && r.before <= int(r.cpu.size()), "Invalid CPU grid");
     for (const auto& opp : r.cpu)
         check(opp.skill >= 0 && opp.skill <= 2 && !opp.bike.garage && opp.bike.tune == tour::Tune{}, "Invalid CPU bike");
@@ -181,6 +181,7 @@ void Lobby::publish(const Rules& r, bool new_round, std::optional<net::CourseMod
     s.course = r.course;
     s.laps = r.laps;
     s.ghost_ping_ms = r.ghost_ms;
+    s.hud_overlays = r.hud_overlays;
     s.allow_mods = false;
     s.stock_only = !r.garage;
     s.stock_settings = !r.tuning;
@@ -257,6 +258,7 @@ void Lobby::refresh() {
         next.course = s.course;
         next.laps = s.laps;
         next.ghost_ms = s.ghost_ping_ms;
+        next.hud_overlays = s.hud_overlays;
         next.garage = !s.stock_only;
         next.tuning = !s.stock_settings;
         next.power = s.max_ps;
